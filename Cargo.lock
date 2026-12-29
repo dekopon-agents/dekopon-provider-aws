@@ -704,16 +704,20 @@ dependencies = [
  "clap",
  "dekopon-provider-sdk",
  "dekopon-provider-sdk-testkit",
+ "form_urlencoded",
+ "roxmltree",
  "schemars",
  "serde",
  "serde_json",
+ "strsim",
+ "thiserror",
 ]
 
 [[package]]
 name = "dekopon-broker-host"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86b85acdc3f33240b4da5b39d8ba22a58be6156b3ba48e5fd9b63d6210372bb4"
+checksum = "142a129cf7104ff1d13749d6bc520bf496732c6a34aa2662c5a47ef562ac2355"
 dependencies = [
  "dekopon-broker-protocol",
  "dekopon-capability",
@@ -738,9 +742,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-broker-protocol"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24353eb34c0a48fe2d1e19a5c659e4669c109c9b4ab47a4037e4dcfa8928d73e"
+checksum = "e1c50ca0967914b631471d6dcfc366a40a03ef2ef08979eae9f5b6c50c7b7fe6"
 dependencies = [
  "base64 0.23.1",
  "dekopon-capability",
@@ -759,9 +763,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-capability"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfd8ecb8884cc2e84a7309aaf762d2061dae5d2bbda66e84920c0efe816a5fde"
+checksum = "4cc280bc29ec67dc6f8194b3e105afedba35c8b755c29f3b0d83af7ae1b6a0e1"
 dependencies = [
  "dekopon-core",
  "serde",
@@ -771,9 +775,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-concurrency"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d877fc047baa8b04594de8d16d63769fb60fbf18743f819b93f743635a90bf45"
+checksum = "653d011e1b574248c44fa86bbd1f62391de0068d50b2d3ad2b56a61e5f0f886f"
 dependencies = [
  "dekopon-core",
  "parking_lot",
@@ -784,9 +788,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-core"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c13dd093f1d8283dee7c0e15704af00d1b3509084f60b7778c26043d6a27a13"
+checksum = "0d4cfc0d07858b53ab40985053a8767d89c14d3e1b31c0b865918efdc1eab07a"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -804,9 +808,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-http-host"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61acb8320c73edcacd58a62b50d5dff34d24e67ae0eeeae0d9e8f0f70793050b"
+checksum = "8507c242b5f1598440b12a8dc81a37e082ebd54625a9830ee9c7ff96096fa63e"
 dependencies = [
  "aho-corasick",
  "aws-credential-types",
@@ -838,9 +842,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-provider-sdk"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb97608ab7658607a16d0889da54318f62916d870199b939e6b8fcb223c9944f"
+checksum = "3e7e623b114e6c3a75d234ad5b0ff52eedf20b87640772f279e66f3e06674c86"
 dependencies = [
  "clap",
  "dekopon-capability",
@@ -854,9 +858,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-provider-sdk-testkit"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f51e2417335ae7899026c50746efdc6483058b20c623214f5ebceda067b67954"
+checksum = "5aeb999dd8dbc03c1d3f2ad00f6e6239320d7827ad4368eccafd9b6d084d1208"
 dependencies = [
  "axum",
  "dekopon-broker-host",
@@ -881,9 +885,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-storage-host"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "830647090cdd169be5252e739355a38acee54a58141d7390d719af789cb656a3"
+checksum = "09de03f4b3e5d4963db9bec338f1f82987d244c6b96cfcc188791cac9392c95f"
 dependencies = [
  "dekopon-capability",
  "dekopon-concurrency",
@@ -900,9 +904,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-telemetry"
-version = "0.206.0"
+version = "0.220.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "048e5a1dd0b9d9b50db5e408cb809d904a551b430e3748178a4ce529b122292b"
+checksum = "08ce8243f5f087db97445353e04cafd9c31612a524b05ea8796fb182d19d38c4"
 dependencies = [
  "opentelemetry",
  "parking_lot",
