@@ -1,0 +1,3 @@
+target/
+aws-provider.wasm
+aws-provider.wasm.sha256
