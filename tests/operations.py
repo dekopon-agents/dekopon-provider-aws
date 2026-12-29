@@ -9,18 +9,23 @@ import zipfile
 
 WHEEL_SHA256 = "dba4c1df6fc3ee5e4f718332628146c87f1897877ddfcb733a9de0670ece6973"
 
-# Reviewed output members, including values carried by maps, links and opaque blobs.
+# Reviewed output shapes and members, including values carried by maps, links and opaque blobs.
 # Sensitivity also covers personal data and pagination, and misses bearer credentials.
+# PendingModifiedValues reports a pending password change, not the database password.
 SECRET = {
     "acm": "ExportCertificateResponse.PrivateKey GetAcmeExternalAccountBindingCredentialsResponse.MacKey",
     # Usage.items is indexed by API key value.
-    "apigateway": "ApiKey.value UsagePlanKey.value Usage.items",
+    "apigateway": "ApiKey.value UsagePlanKey.value Usage.items TestInvokeMethodResponse.body",
     "athena": """CreatePresignedNotebookUrlResponse.AuthToken GetSessionEndpointResponse.AuthToken
         GetResourceDashboardResponse.Url""",
     "bedrock": "TrustedAccessProgramProviderHandoff.applicationToken",
+    # A WaitConditionHandle's physical ID is a presigned signaling URL.
+    "cloudformation": "PhysicalResourceId",
+    "cloudfront": "OriginCustomHeader.HeaderValue",
     "codebuild": "Webhook.secret SSMSession.tokenValue",
+    # Parallel pipelines use the external execution ID as the approval token.
     "codepipeline": """AWSSessionCredentials.secretAccessKey WebhookAuthConfiguration.SecretToken
-        ActionExecution.token RuleExecution.token""",
+        ActionExecution.token RuleExecution.token ActionExecutionResult.externalExecutionId""",
     "cognito-idp": """AuthenticationResultType.AccessToken ClientAuthenticationResultType.AccessToken
         GetDerivedTokenResponse.IssuedToken ClientSecretDescriptorType.ClientSecretValue
         UserPoolClientType.ClientSecret IdentityProviderType.ProviderDetails
@@ -57,6 +62,8 @@ SECRET = {
         GenerateMacResponse.Mac SignResponse.Signature GetParametersForImportResponse.ImportToken""",
     "lambda": """FunctionCodeLocation.Location LayerVersionContentOutput.Location
         CallbackDetails.CallbackId CallbackStartedDetails.CallbackId""",
+    # A query ID alone cannot establish whether the query unmasks protected data.
+    "logs": "GetQueryResultsResponse.results",
     "redshift": """ClusterCredentials.DbPassword ClusterExtendedCredentials.DbPassword
         GetIdentityCenterAuthTokenResponse.Token""",
     "s3": "SessionCredentials.SecretAccessKey",
@@ -66,12 +73,17 @@ SECRET = {
         AwsOpenSearchServiceDomainMasterUserOptionsDetails.MasterUserPassword
         CreateConnectorV2Response.AuthUrl JiraCloudDetail.AuthUrl""",
     "sesv2": "CreateDnsSetupUrlResponse.SetupUrl ExportDestination.S3Url FailureInfo.FailedRecordsS3Url",
+    # Both maps include the device registration token.
+    "sns": "Endpoint.Attributes GetEndpointAttributesResponse.Attributes",
     "ssm": """CreateActivationResult.ActivationCode Credentials.SecretAccessKey
         StartSessionResponse.TokenValue ResumeSessionResponse.TokenValue Parameter.Value ParameterHistory.Value
         GetDeployablePatchSnapshotForInstanceResult.SnapshotDownloadUrl AttachmentContent.Url
-        AutomationExecution.TargetLocationsURL AutomationExecutionMetadata.TargetLocationsURL""",
-    "stepfunctions": "GetActivityTaskOutput.taskToken TestStateOutput.inspectionData",
-    "sts": "Credentials.SecretAccessKey GetWebIdentityTokenResponse.WebIdentityToken GetCertificateResponse.Certificate",
+        AutomationExecution.TargetLocationsURL AutomationExecutionMetadata.TargetLocationsURL StepExecution.Outputs""",
+    # AWS integrations can return a credential directly as task or execution output.
+    "stepfunctions": """GetActivityTaskOutput.taskToken TestStateOutput.inspectionData TestStateOutput.output
+        StartSyncExecutionOutput.output DescribeExecutionOutput.output TaskSucceededEventDetails.output""",
+    "sts": """Credentials.SecretAccessKey GetWebIdentityTokenResponse.WebIdentityToken
+        GetCertificateResponse.Certificate ProvidedContext.ContextAssertion""",
     "support": "DownloadUrl.url UploadUrl.url",
     "wafv2": "CreateAPIKeyResponse.APIKey APIKeySummary.APIKey GenerateMobileSdkReleaseUrlResponse.Url",
 }
@@ -89,11 +101,14 @@ RULES = {
         "ListUserPoolClientSecrets": "Safe",
     },
     "glue": {name: 'Require("HidePassword")' for name in ("GetConnection", "GetConnections")},
-    "logs": {name: 'Forbid("unmask")' for name in ("GetLogEvents", "FilterLogEvents", "GetLogRecord")},
+    "logs": {
+        **{name: 'Forbid("unmask")' for name in ("GetLogEvents", "FilterLogEvents", "GetLogRecord")},
+        "StartQuery": "Secret",
+    },
     "ssm": {name: 'Forbid("WithDecryption")' for name in (
         "GetParameter", "GetParameterHistory", "GetParameters", "GetParametersByPath"
     )},
-    "stepfunctions": {"TestState": 'Forbid("revealSecrets")'},
+    "stepfunctions": {"TestState": "TestState"},
     "wafv2": {"GetDecryptedAPIKey": "Secret"},
 }
 
@@ -112,6 +127,7 @@ def outputs(shapes, ref, visited):
         return
     name = ref["shape"]
     visited.add(name)
+    yield name
     shape = shapes[name]
     for key, child in shape.get("members", {}).items():
         yield f"{name}.{key}"
@@ -159,7 +175,13 @@ def generate(wheel):
                 for key, ref in members.items():
                     if ref.get("location") == "querystring":
                         wire = ref.get("locationName", key)
-                        if shapes[ref["shape"]]["type"] == "list":
+                        shape = shapes[ref["shape"]]
+                        if shape["type"] == "map":
+                            assert key not in inputs.get("required", [])
+                            assert shapes[shape["value"]["shape"]]["type"] == "string"
+                            query.append("StringMap")
+                            continue
+                        if shape["type"] == "list":
                             kind = "Repeated"
                         elif key in inputs.get("required", []):
                             kind = "Required"

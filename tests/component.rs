@@ -262,6 +262,33 @@ fn rest_xml_uses_path_style_and_a_slash_before_a_query() {
 }
 
 #[test]
+fn function_errors_override_http_success() {
+    let path = "/2015-03-31/functions/example/invocations";
+    let mut response = reply(
+        200,
+        r#"{"errorType":"BadInput","errorMessage":"bad state"}"#,
+    );
+    response
+        .headers
+        .push(Header::text("X-Amz-Function-Error", "Unhandled").unwrap());
+    response
+        .headers
+        .push(Header::text("x-amzn-requestid", "example").unwrap());
+    let out = exchange(
+        &["lambda", "POST", path],
+        "lambda.eu-central-1.amazonaws.com",
+        Request::new("POST", path).unwrap(),
+        response,
+    );
+    assert_ne!(out.status, 0);
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        out.stderr,
+        "AWS HTTP 200 BadInput: bad state (request example)\n"
+    );
+}
+
+#[test]
 fn aws_failures_keep_body_and_header_details_or_status() {
     let mut json = reply(
         400,
@@ -423,10 +450,8 @@ fn direct(args: &[&str]) -> Value {
 
 #[test]
 fn credential_replies_never_reach_http() {
-    let mut counts = Vec::new();
-    let mut reasons = Vec::new();
-    for args in [
-        &["ecr", "GetAuthorizationToken", "{}"][..],
+    check_credential_refusals(&[
+        &["ecr", "GetAuthorizationToken", "{}"],
         &["sts", "AssumeRole", "RoleSessionName=example"],
         &["iam", "CreateAccessKey", "UserName=example"],
         &[
@@ -435,7 +460,13 @@ fn credential_replies_never_reach_http() {
             r#"{"SecretId":"example"}"#,
         ],
         &["apigateway", "GET", "/apikeys/example?includeValue=true"],
-    ] {
+    ]);
+}
+
+fn check_credential_refusals(cases: &[&[&str]]) {
+    let mut counts = Vec::new();
+    let mut reasons = Vec::new();
+    for args in cases {
         for input in [proposal(args).0, direct(args)] {
             let native = Native::<Aws>::new();
             let out = native.call("aws.call", &input.to_string());
@@ -446,8 +477,197 @@ fn credential_replies_never_reach_http() {
             reasons.push(out.stderr);
         }
     }
-    assert_eq!(counts, [0; 10]);
-    assert_eq!(reasons, [CREDENTIALS; 10]);
+    assert_eq!(counts, vec![0; cases.len() * 2]);
+    assert_eq!(reasons, vec![CREDENTIALS; cases.len() * 2]);
+}
+
+#[test]
+fn cloudfront_origin_headers_stay_private() {
+    check_credential_refusals(&[
+        &["cloudfront", "GET", "/2020-05-31/distribution"],
+        &["cloudfront", "GET", "/2020-05-31/distribution/example"],
+        &[
+            "cloudfront",
+            "GET",
+            "/2020-05-31/distribution/example/config",
+        ],
+        &[
+            "cloudfront",
+            "GET",
+            "/2020-05-31/distributionsByWebACLId/example",
+        ],
+        &["cloudfront", "POST", "/2020-05-31/distribution?WithTags"],
+        &[
+            "cloudfront",
+            "PUT",
+            "/2020-05-31/distribution/example/config",
+        ],
+    ]);
+}
+
+#[test]
+fn physical_ids_can_be_wait_condition_links() {
+    check_credential_refusals(&[
+        &["cloudformation", "ListStackResources", "StackName=example"],
+        &[
+            "cloudformation",
+            "DescribeStackResource",
+            "StackName=example",
+            "LogicalResourceId=example",
+        ],
+        &[
+            "cloudformation",
+            "DescribeStackResources",
+            "StackName=example",
+        ],
+        &["cloudformation", "DescribeStackEvents", "StackName=example"],
+        &["cloudformation", "DescribeEvents", "StackName=example"],
+        &[
+            "cloudformation",
+            "DescribeChangeSet",
+            "ChangeSetName=example",
+        ],
+        &[
+            "cloudformation",
+            "DescribeStackResourceDrifts",
+            "StackName=example",
+        ],
+        &[
+            "cloudformation",
+            "DetectStackResourceDrift",
+            "StackName=example",
+            "LogicalResourceId=example",
+        ],
+        &[
+            "cloudformation",
+            "ListStackInstanceResourceDrifts",
+            "StackSetName=example",
+        ],
+        &[
+            "cloudformation",
+            "ListStackRefactorActions",
+            "StackRefactorId=example",
+        ],
+    ]);
+}
+
+#[test]
+fn integrated_aws_results_require_known_safe_outputs() {
+    let task = json!({
+        "Type":"Task",
+        "Resource":"arn:aws:states:::aws-sdk:secretsmanager:getSecretValue",
+        "Parameters":{"SecretId":"example"},
+        "End":true
+    });
+    let machine = json!({"StartAt":"first","States":{
+        "first":{"Type":"Pass","Next":"read"},
+        "read":task
+    }});
+    let safe = json!({"definition":machine.to_string(),"stateName":"first"}).to_string();
+    let native = Native::<Aws>::new();
+    let out = native.call(
+        "aws.call",
+        &direct(&["stepfunctions", "TestState", &safe]).to_string(),
+    );
+    assert_eq!(native.requests().len(), 1);
+    assert_eq!(out.stderr, "denied: no HTTP script\n");
+    check_credential_refusals(&[
+        &[
+            "stepfunctions",
+            "TestState",
+            &json!({"definition":task.to_string(),"roleArn":"example","revealSecrets":false})
+                .to_string(),
+        ],
+        &[
+            "stepfunctions",
+            "TestState",
+            &json!({"definition":machine.to_string(),"stateName":"read","roleArn":"example"})
+                .to_string(),
+        ],
+        &[
+            "stepfunctions",
+            "TestState",
+            r#"{"definition":"{\"Type\":\"Task\",\"Resource\":\"example\"}"}"#,
+        ],
+        &[
+            "stepfunctions",
+            "StartSyncExecution",
+            r#"{"stateMachineArn":"example"}"#,
+        ],
+        &[
+            "stepfunctions",
+            "DescribeExecution",
+            r#"{"executionArn":"example"}"#,
+        ],
+        &[
+            "stepfunctions",
+            "GetExecutionHistory",
+            r#"{"executionArn":"example"}"#,
+        ],
+        &[
+            "ssm",
+            "DescribeAutomationStepExecutions",
+            r#"{"AutomationExecutionId":"example"}"#,
+        ],
+        &[
+            "apigatewayv2",
+            "POST",
+            "/restapis/example/resources/example/methods/GET",
+            "{}",
+        ],
+    ]);
+}
+
+#[test]
+fn endpoint_attributes_can_contain_device_tokens() {
+    check_credential_refusals(&[
+        &["sns", "GetEndpointAttributes", "EndpointArn=example"],
+        &[
+            "sns",
+            "ListEndpointsByPlatformApplication",
+            "PlatformApplicationArn=example",
+        ],
+    ]);
+}
+
+#[test]
+fn parallel_approval_ids_are_tokens() {
+    check_credential_refusals(&[&[
+        "codepipeline",
+        "ListActionExecutions",
+        r#"{"pipelineName":"example"}"#,
+    ]]);
+}
+
+#[test]
+fn log_query_results_may_be_unmasked() {
+    check_credential_refusals(&[
+        &[
+            "logs",
+            "StartQuery",
+            r#"{"logGroupName":"example","startTime":1,"endTime":2,"queryString":"fields unmask(@message)"}"#,
+        ],
+        &[
+            "logs",
+            "StartQuery",
+            r#"{"queryString":"fields \u0075nmask(@message)"}"#,
+        ],
+        &["logs", "GetQueryResults", r#"{"queryId":"example"}"#],
+        &[
+            "logs",
+            "GetQueryResults",
+            r#"{"queryId":"example","nextToken":"page"}"#,
+        ],
+    ]);
+}
+
+#[test]
+fn sts_context_assertions_stay_private() {
+    check_credential_refusals(&[&[
+        "sts",
+        "IssueWorkloadIdentityContext",
+        "TargetRoleArn=example",
+    ]]);
 }
 
 const CREDENTIALS: &str =
@@ -552,6 +772,22 @@ fn only_unambiguous_flags_can_exclude_secrets() {
         assert_eq!(refused_before_http(&args), CREDENTIALS);
     }
     for body in [
+        "{}",
+        r#"{"definition":null}"#,
+        r#"{"definition":{}}"#,
+        r#"{"definition":""}"#,
+        r#"{"definition":"{}"}"#,
+        r#"{"definition":"{\"Type\":\"Task\",\"Type\":\"Pass\"}"}"#,
+        r#"{"definition":"{\"Type\":\"Pass\"}{}"}"#,
+        r#"{"definition":"{\"Type\":\"Parallel\"}"}"#,
+        r#"{"definition":"{\"Type\":\"Map\"}"}"#,
+        r#"{"definition":"{\"Type\":\"Pass\"}","stateName":"example"}"#,
+        r#"{"definition":"{\"States\":{\"x\":{\"Type\":\"Task\"},\"x\":{\"Type\":\"Pass\"}}}","stateName":"x"}"#,
+        r#"{"definition":"{\"Type\":\"Pass\"}","revealSecrets":true}"#,
+    ] {
+        refused_before_http(&["stepfunctions", "TestState", body]);
+    }
+    for body in [
         r#"{"WithDecryption":true,"WithDecryption":false}"#,
         r#"{"WithDecryption":false,"WithDecryp\u0074ion":true}"#,
         r#"{"WithDecryption":"false"}"#,
@@ -566,6 +802,57 @@ fn only_unambiguous_flags_can_exclude_secrets() {
         "",
     ] {
         refused_before_http(&["ssm", "GetParameter", body]);
+    }
+}
+
+#[test]
+fn json_writes_have_one_target() {
+    for args in [
+        &[
+            "dynamodb",
+            "PutItem",
+            r#"{"TableName":"example","Table\u004eame":"other"}"#,
+        ][..],
+        &[
+            "backup",
+            "PUT",
+            "/backup-vaults/example",
+            r#"{"BackupVaultName":"example","BackupVaultName":"other"}"#,
+        ],
+    ] {
+        assert!(refused_before_http(args).contains("use each AWS field once"));
+    }
+}
+
+#[test]
+fn rest_query_maps_accept_individual_fields() {
+    for (method, path) in [
+        ("POST", "/restapis?mode=import&basepath=ignore"),
+        ("PUT", "/restapis/example?mode=merge&ignore=documentation"),
+        (
+            "GET",
+            "/restapis/example/stages/example/exports/oas30?extensions=integrations",
+        ),
+        (
+            "GET",
+            "/restapis/example/stages/example/sdks/swift?classPrefix=Example",
+        ),
+    ] {
+        let out = exchange(
+            &["apigateway", method, path],
+            "apigateway.eu-central-1.amazonaws.com",
+            Request::new(method, path).unwrap(),
+            reply(200, "{}"),
+        );
+        assert_eq!(success(out), json!({}));
+    }
+    for path in [
+        "/restapis?mode=import&mode=other",
+        "/restapis?mode=import&%6dode=other",
+        "/restapis?mode=import&basepath=ignore&basepath=split",
+        "/restapis?basepath=ignore",
+    ] {
+        refused_before_http(&["apigateway", "POST", path]);
     }
 }
 
@@ -661,7 +948,29 @@ fn metadata_and_non_decrypting_calls_still_reach_the_broker() {
             r#"{"Name":"example","WithDecryption":false}"#,
         ],
         &["ssm", "GetParametersByPath", r#"{"Path":"/example"}"#],
-        &["stepfunctions", "TestState", r#"{"revealSecrets":false}"#],
+        &["cloudformation", "ListStacks"],
+        &[
+            "cloudfront",
+            "GET",
+            "/2020-05-31/distributionsByCachePolicyId/example",
+        ],
+        &["sns", "ListTopics"],
+        &["codepipeline", "ListPipelines", "{}"],
+        &[
+            "logs",
+            "FilterLogEvents",
+            r#"{"logGroupName":"example","unmask":false}"#,
+        ],
+        &[
+            "stepfunctions",
+            "ListExecutions",
+            r#"{"stateMachineArn":"example"}"#,
+        ],
+        &[
+            "stepfunctions",
+            "TestState",
+            r#"{"definition":"{\"Type\":\"Pass\",\"End\":true}","revealSecrets":false}"#,
+        ],
         &[
             "cognito-idp",
             "CreateUserPoolClient",

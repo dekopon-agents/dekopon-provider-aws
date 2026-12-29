@@ -134,12 +134,7 @@ impl Call {
                     .append_pair("Version", version);
                 for field in &args {
                     let (key, value) = field.split_once('=').ok_or(Error::Field)?;
-                    if key.is_empty()
-                        || !key
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-                        || !keys.insert(key.to_ascii_lowercase())
-                    {
+                    if !operation::field_name(key) || !keys.insert(key.to_ascii_lowercase()) {
                         return Err(Error::Field);
                     }
                     form.append_pair(key, value);
@@ -155,12 +150,7 @@ impl Call {
                 let [body] = args.as_slice() else {
                     return Err(Error::Object);
                 };
-                let body = serde_json::from_str::<&RawValue>(body)
-                    .map_err(Error::InputJson)?
-                    .get();
-                if !body.starts_with('{') {
-                    return Err(Error::Object);
-                }
+                let body = body.as_str();
                 operation::named(&self.service, &op, Some(body))?;
                 Ok(Request::new(method::POST, format!("{origin}/"))?
                     .with_header(Header::text(
@@ -187,6 +177,9 @@ impl Call {
                     [json] if service.format == Format::RestJson => {
                         let body =
                             serde_json::from_str::<&RawValue>(json).map_err(Error::InputJson)?;
+                        if body.get().starts_with('{') {
+                            operation::object(body.get())?;
+                        }
                         Ok(req
                             .with_header(Header::text("content-type", "application/json")?)
                             .with_body(body.get()))

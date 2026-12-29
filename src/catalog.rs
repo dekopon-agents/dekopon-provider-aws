@@ -118,7 +118,7 @@ const MODELS: &[(&str, Model)] = &[
         route("GET", "/domainnames/{domain_name}", &[Optional("domainNameId")], Safe), // GetDomainName
         route("GET", "/domainnameaccessassociations", &[Optional("position"), Optional("limit"), Optional("resourceOwner")], Safe), // GetDomainNameAccessAssociations
         route("GET", "/domainnames", &[Optional("position"), Optional("limit"), Optional("resourceOwner")], Safe), // GetDomainNames
-        route("GET", "/restapis/{restapi_id}/stages/{stage_name}/exports/{export_type}", &[Optional("parameters")], Safe), // GetExport
+        route("GET", "/restapis/{restapi_id}/stages/{stage_name}/exports/{export_type}", &[StringMap], Safe), // GetExport
         route("GET", "/restapis/{restapi_id}/gatewayresponses/{response_type}", &[], Safe), // GetGatewayResponse
         route("GET", "/restapis/{restapi_id}/gatewayresponses", &[Optional("position"), Optional("limit")], Safe), // GetGatewayResponses
         route("GET", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}/integration", &[], Safe), // GetIntegration
@@ -134,7 +134,7 @@ const MODELS: &[(&str, Model)] = &[
         route("GET", "/restapis/{restapi_id}/resources", &[Optional("position"), Optional("limit"), Repeated("embed")], Safe), // GetResources
         route("GET", "/restapis/{restapi_id}", &[], Safe), // GetRestApi
         route("GET", "/restapis", &[Optional("position"), Optional("limit")], Safe), // GetRestApis
-        route("GET", "/restapis/{restapi_id}/stages/{stage_name}/sdks/{sdk_type}", &[Optional("parameters")], Safe), // GetSdk
+        route("GET", "/restapis/{restapi_id}/stages/{stage_name}/sdks/{sdk_type}", &[StringMap], Safe), // GetSdk
         route("GET", "/sdktypes/{sdktype_id}", &[], Safe), // GetSdkType
         route("GET", "/sdktypes", &[Optional("position"), Optional("limit")], Safe), // GetSdkTypes
         route("GET", "/restapis/{restapi_id}/stages/{stage_name}", &[], Safe), // GetStage
@@ -149,17 +149,17 @@ const MODELS: &[(&str, Model)] = &[
         route("GET", "/vpclinks", &[Optional("position"), Optional("limit")], Safe), // GetVpcLinks
         route("POST", "/apikeys?mode=import", &[Required("format"), Optional("failonwarnings")], Safe), // ImportApiKeys
         route("PUT", "/restapis/{restapi_id}/documentation/parts", &[Optional("mode"), Optional("failonwarnings")], Safe), // ImportDocumentationParts
-        route("POST", "/restapis?mode=import", &[Optional("failonwarnings"), Optional("parameters")], Safe), // ImportRestApi
+        route("POST", "/restapis?mode=import", &[Optional("failonwarnings"), StringMap], Safe), // ImportRestApi
         route("PUT", "/restapis/{restapi_id}/gatewayresponses/{response_type}", &[], Safe), // PutGatewayResponse
         route("PUT", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}/integration", &[], Safe), // PutIntegration
         route("PUT", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}/integration/responses/{status_code}", &[], Safe), // PutIntegrationResponse
         route("PUT", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}", &[], Safe), // PutMethod
         route("PUT", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}/responses/{status_code}", &[], Safe), // PutMethodResponse
-        route("PUT", "/restapis/{restapi_id}", &[Optional("mode"), Optional("failonwarnings"), Optional("parameters")], Safe), // PutRestApi
+        route("PUT", "/restapis/{restapi_id}", &[Optional("mode"), Optional("failonwarnings"), StringMap], Safe), // PutRestApi
         route("POST", "/rejectdomainnameaccessassociations", &[Required("domainNameAccessAssociationArn"), Required("domainNameArn")], Safe), // RejectDomainNameAccessAssociation
         route("PUT", "/tags/{resource_arn}", &[], Safe), // TagResource
         route("POST", "/restapis/{restapi_id}/authorizers/{authorizer_id}", &[], Safe), // TestInvokeAuthorizer
-        route("POST", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}", &[], Safe), // TestInvokeMethod
+        route("POST", "/restapis/{restapi_id}/resources/{resource_id}/methods/{http_method}", &[], Secret), // TestInvokeMethod
         route("DELETE", "/tags/{resource_arn}", &[Repeated("tagKeys")], Safe), // UntagResource
         route("PATCH", "/account", &[], Safe), // UpdateAccount
         route("PATCH", "/apikeys/{api_Key}", &[], Secret), // UpdateApiKey
@@ -854,27 +854,27 @@ const MODELS: &[(&str, Model)] = &[
         ("DeleteTypePolicy", Safe),
         ("DeregisterType", Safe),
         ("DescribeAccountLimits", Safe),
-        ("DescribeChangeSet", Safe),
+        ("DescribeChangeSet", Secret),
         ("DescribeChangeSetHooks", Safe),
-        ("DescribeEvents", Safe),
+        ("DescribeEvents", Secret),
         ("DescribeGeneratedTemplate", Safe),
         ("DescribeOrganizationsAccess", Safe),
         ("DescribePublisher", Safe),
         ("DescribeResourceScan", Safe),
         ("DescribeStackDriftDetectionStatus", Safe),
-        ("DescribeStackEvents", Safe),
+        ("DescribeStackEvents", Secret),
         ("DescribeStackInstance", Safe),
         ("DescribeStackRefactor", Safe),
-        ("DescribeStackResource", Safe),
-        ("DescribeStackResourceDrifts", Safe),
-        ("DescribeStackResources", Safe),
+        ("DescribeStackResource", Secret),
+        ("DescribeStackResourceDrifts", Secret),
+        ("DescribeStackResources", Secret),
         ("DescribeStackSet", Safe),
         ("DescribeStackSetOperation", Safe),
         ("DescribeStacks", Safe),
         ("DescribeType", Safe),
         ("DescribeTypeRegistration", Safe),
         ("DetectStackDrift", Safe),
-        ("DetectStackResourceDrift", Safe),
+        ("DetectStackResourceDrift", Secret),
         ("DetectStackSetDrift", Safe),
         ("EstimateTemplateCost", Safe),
         ("ExecuteChangeSet", Safe),
@@ -894,11 +894,11 @@ const MODELS: &[(&str, Model)] = &[
         ("ListResourceScanRelatedResources", Safe),
         ("ListResourceScanResources", Safe),
         ("ListResourceScans", Safe),
-        ("ListStackInstanceResourceDrifts", Safe),
+        ("ListStackInstanceResourceDrifts", Secret),
         ("ListStackInstances", Safe),
-        ("ListStackRefactorActions", Safe),
+        ("ListStackRefactorActions", Secret),
         ("ListStackRefactors", Safe),
-        ("ListStackResources", Safe),
+        ("ListStackResources", Secret),
         ("ListStackSetAutoDeploymentTargets", Safe),
         ("ListStackSetOperationResults", Safe),
         ("ListStackSetOperations", Safe),
@@ -933,16 +933,16 @@ const MODELS: &[(&str, Model)] = &[
         route("PUT", "/2020-05-31/distribution/{TargetDistributionId}/associate-alias", &[Required("Alias")], Safe), // AssociateAlias
         route("PUT", "/2020-05-31/distribution-tenant/{Id}/associate-web-acl", &[], Safe), // AssociateDistributionTenantWebACL
         route("PUT", "/2020-05-31/distribution/{Id}/associate-web-acl", &[], Safe), // AssociateDistributionWebACL
-        route("POST", "/2020-05-31/distribution/{PrimaryDistributionId}/copy", &[], Safe), // CopyDistribution
+        route("POST", "/2020-05-31/distribution/{PrimaryDistributionId}/copy", &[], Secret), // CopyDistribution
         route("POST", "/2020-05-31/anycast-ip-list", &[], Safe), // CreateAnycastIpList
         route("POST", "/2020-05-31/cache-policy", &[], Safe), // CreateCachePolicy
         route("POST", "/2020-05-31/origin-access-identity/cloudfront", &[], Safe), // CreateCloudFrontOriginAccessIdentity
         route("POST", "/2020-05-31/connection-function", &[], Safe), // CreateConnectionFunction
         route("POST", "/2020-05-31/connection-group", &[], Safe), // CreateConnectionGroup
         route("POST", "/2020-05-31/continuous-deployment-policy", &[], Safe), // CreateContinuousDeploymentPolicy
-        route("POST", "/2020-05-31/distribution", &[], Safe), // CreateDistribution
+        route("POST", "/2020-05-31/distribution", &[], Secret), // CreateDistribution
         route("POST", "/2020-05-31/distribution-tenant", &[], Safe), // CreateDistributionTenant
-        route("POST", "/2020-05-31/distribution?WithTags", &[], Safe), // CreateDistributionWithTags
+        route("POST", "/2020-05-31/distribution?WithTags", &[], Secret), // CreateDistributionWithTags
         route("POST", "/2020-05-31/field-level-encryption", &[], Safe), // CreateFieldLevelEncryptionConfig
         route("POST", "/2020-05-31/field-level-encryption-profile", &[], Safe), // CreateFieldLevelEncryptionProfile
         route("POST", "/2020-05-31/function", &[], Safe), // CreateFunction
@@ -998,8 +998,8 @@ const MODELS: &[(&str, Model)] = &[
         route("GET", "/2020-05-31/connection-group", &[Required("RoutingEndpoint")], Safe), // GetConnectionGroupByRoutingEndpoint
         route("GET", "/2020-05-31/continuous-deployment-policy/{Id}", &[], Safe), // GetContinuousDeploymentPolicy
         route("GET", "/2020-05-31/continuous-deployment-policy/{Id}/config", &[], Safe), // GetContinuousDeploymentPolicyConfig
-        route("GET", "/2020-05-31/distribution/{Id}", &[], Safe), // GetDistribution
-        route("GET", "/2020-05-31/distribution/{Id}/config", &[], Safe), // GetDistributionConfig
+        route("GET", "/2020-05-31/distribution/{Id}", &[], Secret), // GetDistribution
+        route("GET", "/2020-05-31/distribution/{Id}/config", &[], Secret), // GetDistributionConfig
         route("GET", "/2020-05-31/distribution-tenant/{Identifier}", &[], Safe), // GetDistributionTenant
         route("GET", "/2020-05-31/distribution-tenant", &[Required("domain")], Safe), // GetDistributionTenantByDomain
         route("GET", "/2020-05-31/field-level-encryption/{Id}", &[], Safe), // GetFieldLevelEncryption
@@ -1036,19 +1036,19 @@ const MODELS: &[(&str, Model)] = &[
         route("GET", "/2020-05-31/continuous-deployment-policy", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListContinuousDeploymentPolicies
         route("POST", "/2020-05-31/distribution-tenants", &[], Safe), // ListDistributionTenants
         route("POST", "/2020-05-31/distribution-tenants-by-customization", &[], Safe), // ListDistributionTenantsByCustomization
-        route("GET", "/2020-05-31/distribution", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributions
-        route("GET", "/2020-05-31/distributionsByAnycastIpListId/{AnycastIpListId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByAnycastIpListId
+        route("GET", "/2020-05-31/distribution", &[Optional("Marker"), Optional("MaxItems")], Secret), // ListDistributions
+        route("GET", "/2020-05-31/distributionsByAnycastIpListId/{AnycastIpListId}", &[Optional("Marker"), Optional("MaxItems")], Secret), // ListDistributionsByAnycastIpListId
         route("GET", "/2020-05-31/distributionsByCachePolicyId/{CachePolicyId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByCachePolicyId
-        route("GET", "/2020-05-31/distributionsByConnectionFunction", &[Optional("Marker"), Optional("MaxItems"), Required("ConnectionFunctionIdentifier")], Safe), // ListDistributionsByConnectionFunction
-        route("GET", "/2020-05-31/distributionsByConnectionMode/{ConnectionMode}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByConnectionMode
+        route("GET", "/2020-05-31/distributionsByConnectionFunction", &[Optional("Marker"), Optional("MaxItems"), Required("ConnectionFunctionIdentifier")], Secret), // ListDistributionsByConnectionFunction
+        route("GET", "/2020-05-31/distributionsByConnectionMode/{ConnectionMode}", &[Optional("Marker"), Optional("MaxItems")], Secret), // ListDistributionsByConnectionMode
         route("GET", "/2020-05-31/distributionsByKeyGroupId/{KeyGroupId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByKeyGroup
         route("GET", "/2020-05-31/distributionsByOriginRequestPolicyId/{OriginRequestPolicyId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByOriginRequestPolicyId
         route("GET", "/2020-05-31/distributionsByOwnedResource/{ResourceArn}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByOwnedResource
-        route("POST", "/2020-05-31/distributionsByRealtimeLogConfig", &[], Safe), // ListDistributionsByRealtimeLogConfig
+        route("POST", "/2020-05-31/distributionsByRealtimeLogConfig", &[], Secret), // ListDistributionsByRealtimeLogConfig
         route("GET", "/2020-05-31/distributionsByResponseHeadersPolicyId/{ResponseHeadersPolicyId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByResponseHeadersPolicyId
-        route("GET", "/2020-05-31/distributionsByTrustStore", &[Required("TrustStoreIdentifier"), Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByTrustStore
+        route("GET", "/2020-05-31/distributionsByTrustStore", &[Required("TrustStoreIdentifier"), Optional("Marker"), Optional("MaxItems")], Secret), // ListDistributionsByTrustStore
         route("GET", "/2020-05-31/distributionsByVpcOriginId/{VpcOriginId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByVpcOriginId
-        route("GET", "/2020-05-31/distributionsByWebACLId/{WebACLId}", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListDistributionsByWebACLId
+        route("GET", "/2020-05-31/distributionsByWebACLId/{WebACLId}", &[Optional("Marker"), Optional("MaxItems")], Secret), // ListDistributionsByWebACLId
         route("POST", "/2020-05-31/domain-conflicts", &[], Safe), // ListDomainConflicts
         route("GET", "/2020-05-31/field-level-encryption", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListFieldLevelEncryptionConfigs
         route("GET", "/2020-05-31/field-level-encryption-profile", &[Optional("Marker"), Optional("MaxItems")], Safe), // ListFieldLevelEncryptionProfiles
@@ -1079,9 +1079,9 @@ const MODELS: &[(&str, Model)] = &[
         route("PUT", "/2020-05-31/connection-function/{Id}", &[], Safe), // UpdateConnectionFunction
         route("PUT", "/2020-05-31/connection-group/{Id}", &[], Safe), // UpdateConnectionGroup
         route("PUT", "/2020-05-31/continuous-deployment-policy/{Id}", &[], Safe), // UpdateContinuousDeploymentPolicy
-        route("PUT", "/2020-05-31/distribution/{Id}/config", &[], Safe), // UpdateDistribution
+        route("PUT", "/2020-05-31/distribution/{Id}/config", &[], Secret), // UpdateDistribution
         route("PUT", "/2020-05-31/distribution-tenant/{Id}", &[], Safe), // UpdateDistributionTenant
-        route("PUT", "/2020-05-31/distribution/{Id}/promote-staging-config", &[Optional("StagingDistributionId")], Safe), // UpdateDistributionWithStagingConfig
+        route("PUT", "/2020-05-31/distribution/{Id}/promote-staging-config", &[Optional("StagingDistributionId")], Secret), // UpdateDistributionWithStagingConfig
         route("POST", "/2020-05-31/domain-association", &[], Safe), // UpdateDomainAssociation
         route("PUT", "/2020-05-31/field-level-encryption/{Id}/config", &[], Safe), // UpdateFieldLevelEncryptionConfig
         route("PUT", "/2020-05-31/field-level-encryption-profile/{Id}/config", &[], Safe), // UpdateFieldLevelEncryptionProfile
@@ -1299,7 +1299,7 @@ const MODELS: &[(&str, Model)] = &[
         ("GetPipelineExecution", Safe),
         ("GetPipelineState", Secret),
         ("GetThirdPartyJobDetails", Secret),
-        ("ListActionExecutions", Safe),
+        ("ListActionExecutions", Secret),
         ("ListActionTypes", Safe),
         ("ListDeployActionExecutionTargets", Safe),
         ("ListPipelineExecutions", Safe),
@@ -4252,7 +4252,7 @@ const MODELS: &[(&str, Model)] = &[
         ("GetLogObject", Stream),
         ("GetLogRecord", Conditional(Forbid("unmask"), "logRecordPointer unmask")),
         ("GetLookupTable", Safe),
-        ("GetQueryResults", Safe),
+        ("GetQueryResults", Secret),
         ("GetScheduledQuery", Safe),
         ("GetScheduledQueryHistory", Safe),
         ("GetStorageTierPolicy", Safe),
@@ -4289,7 +4289,7 @@ const MODELS: &[(&str, Model)] = &[
         ("PutSyslogConfiguration", Safe),
         ("PutTransformer", Safe),
         ("StartLiveTail", Stream),
-        ("StartQuery", Safe),
+        ("StartQuery", Secret),
         ("StopQuery", Safe),
         ("TagLogGroup", Safe),
         ("TagResource", Safe),
@@ -5428,13 +5428,13 @@ const MODELS: &[(&str, Model)] = &[
         ("DeleteSMSSandboxPhoneNumber", Safe),
         ("DeleteTopic", Safe),
         ("GetDataProtectionPolicy", Safe),
-        ("GetEndpointAttributes", Safe),
+        ("GetEndpointAttributes", Secret),
         ("GetPlatformApplicationAttributes", Safe),
         ("GetSMSAttributes", Safe),
         ("GetSMSSandboxAccountStatus", Safe),
         ("GetSubscriptionAttributes", Safe),
         ("GetTopicAttributes", Safe),
-        ("ListEndpointsByPlatformApplication", Safe),
+        ("ListEndpointsByPlatformApplication", Secret),
         ("ListOriginationNumbers", Safe),
         ("ListPhoneNumbersOptedOut", Safe),
         ("ListPlatformApplications", Safe),
@@ -5522,7 +5522,7 @@ const MODELS: &[(&str, Model)] = &[
         ("DescribeAssociationExecutionTargets", Safe),
         ("DescribeAssociationExecutions", Safe),
         ("DescribeAutomationExecutions", Secret),
-        ("DescribeAutomationStepExecutions", Safe),
+        ("DescribeAutomationStepExecutions", Secret),
         ("DescribeAvailablePatches", Safe),
         ("DescribeDocument", Safe),
         ("DescribeDocumentPermission", Safe),
@@ -5730,13 +5730,13 @@ const MODELS: &[(&str, Model)] = &[
         ("DeleteStateMachineAlias", Safe),
         ("DeleteStateMachineVersion", Safe),
         ("DescribeActivity", Safe),
-        ("DescribeExecution", Safe),
+        ("DescribeExecution", Secret),
         ("DescribeMapRun", Safe),
         ("DescribeStateMachine", Safe),
         ("DescribeStateMachineAlias", Safe),
         ("DescribeStateMachineForExecution", Safe),
         ("GetActivityTask", Secret),
-        ("GetExecutionHistory", Safe),
+        ("GetExecutionHistory", Secret),
         ("ListActivities", Safe),
         ("ListExecutions", Safe),
         ("ListMapRuns", Safe),
@@ -5750,10 +5750,10 @@ const MODELS: &[(&str, Model)] = &[
         ("SendTaskHeartbeat", Safe),
         ("SendTaskSuccess", Safe),
         ("StartExecution", Safe),
-        ("StartSyncExecution", Safe),
+        ("StartSyncExecution", Secret),
         ("StopExecution", Safe),
         ("TagResource", Safe),
-        ("TestState", Conditional(Forbid("revealSecrets"), "definition roleArn input inspectionLevel revealSecrets variables stateName mock context stateConfiguration")),
+        ("TestState", Conditional(TestState, "definition roleArn input inspectionLevel revealSecrets variables stateName mock context stateConfiguration")),
         ("UntagResource", Safe),
         ("UpdateMapRun", Safe),
         ("UpdateStateMachine", Safe),
@@ -5775,7 +5775,7 @@ const MODELS: &[(&str, Model)] = &[
         ("GetSessionToken", Secret),
         ("GetTrustBundles", Safe),
         ("GetWebIdentityToken", Secret),
-        ("IssueWorkloadIdentityContext", Safe),
+        ("IssueWorkloadIdentityContext", Secret),
     ])),
     ("support", Model::Named(&[
         ("AddAttachmentsToSet", Safe),

@@ -10,7 +10,9 @@ The `aws.call` capability proposes the named login, signing service and region. 
 
 Before sending HTTP, the capability checks the operation against pinned AWS models. It refuses replies that can carry credentials, signing material or secret values, including newly issued credentials and presigned URLs. This applies even to direct calls with a permissive role. For example, API Gateway key metadata is available with `includeValue=false`. Asking for the value fails locally. Unknown operations, ambiguous routes and unrecognized exposure flags also fail locally.
 
-This check covers AWS response contracts. The role still needs to limit access to application data, such as logs or table rows where someone might have stored a secret.
+One possible secret in a nested field rules out the entire reply. For example, CloudFront distribution details can contain origin credentials, and a CloudFormation resource ID can be a signed link. Try `ListStacks` for stack metadata or `ListExecutions` for Step Functions status. Even routine reads such as `DescribeListeners`, `DescribeCluster` and `GetDocument` can fail locally.
+
+Logs Insights queries can unmask protected data. The command refuses both starting a query and fetching results by ID. Use `FilterLogEvents` without `unmask` for masked events. The role still needs to limit access to application data, including logs, function results and table rows where someone might have stored a secret.
 
 ## Reading replies
 

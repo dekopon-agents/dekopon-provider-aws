@@ -8,7 +8,9 @@ const MAX_BYTES: usize = 1024 * 1024;
 
 pub fn json(response: Response) -> Result<Vec<u8>, Error> {
     let body = response.body.trim_ascii();
-    if !(200..300).contains(&response.status) {
+    if !(200..300).contains(&response.status)
+        || header(&response, &["x-amz-function-error"]).is_some()
+    {
         let value = match body.first() {
             Some(b'<') => xml(body),
             Some(b'{') => serde_json::from_slice(body).map_err(Error::Json),
@@ -79,6 +81,14 @@ fn element(node: Node<'_, '_>, depth: usize) -> Result<Value, Error> {
     }
 }
 
+fn header<'a>(response: &'a Response, names: &[&str]) -> Option<std::borrow::Cow<'a, str>> {
+    response
+        .headers
+        .iter()
+        .find(|h| names.iter().any(|name| h.name.eq_ignore_ascii_case(name)))
+        .map(|h| String::from_utf8_lossy(&h.value))
+}
+
 fn aws_error(response: &Response, parsed: Result<Value, Error>) -> Error {
     let mut details = String::new();
     let value = parsed.unwrap_or_else(|error| {
@@ -98,20 +108,16 @@ fn aws_error(response: &Response, parsed: Result<Value, Error>) -> Error {
             .into_iter()
             .find_map(|object| names.iter().find_map(|key| object.get(key)?.as_str()))
     };
-    let header = |names: &[&str]| {
-        response
-            .headers
-            .iter()
-            .find(|h| names.iter().any(|name| h.name.eq_ignore_ascii_case(name)))
-            .map(|h| String::from_utf8_lossy(&h.value))
-    };
-    let kind = header(&["x-amzn-errortype"]);
-    let id = header(&["x-amzn-requestid", "x-amzn-request-id", "x-amz-request-id"]);
-    if let Some(code) = field(&["Code", "code", "__type"]).or(kind.as_deref()) {
+    let kind = header(response, &["x-amzn-errortype", "x-amz-function-error"]);
+    let id = header(
+        response,
+        &["x-amzn-requestid", "x-amzn-request-id", "x-amz-request-id"],
+    );
+    if let Some(code) = field(&["Code", "code", "__type", "errorType"]).or(kind.as_deref()) {
         details.push(' ');
         details.push_str(code.rsplit('#').next().unwrap_or(code));
     }
-    if let Some(message) = field(&["Message", "message"]) {
+    if let Some(message) = field(&["Message", "message", "errorMessage"]) {
         details.push_str(": ");
         details.push_str(message);
     }

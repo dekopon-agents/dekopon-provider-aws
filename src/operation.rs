@@ -23,6 +23,7 @@ enum Condition {
     Require(&'static str),
     Forbid(&'static str),
     ClientSecret,
+    TestState,
 }
 
 use Condition::*;
@@ -32,6 +33,7 @@ enum Parameter {
     Optional(&'static str),
     Required(&'static str),
     Repeated(&'static str),
+    StringMap,
 }
 
 use Parameter::*;
@@ -71,20 +73,20 @@ pub(super) fn named(service: &str, operation: &str, body: Option<&str>) -> Resul
     let Ok(index) = operations.binary_search_by_key(&operation, |(name, _)| name) else {
         return Err(Error::Unresolved);
     };
+    let fields = body.map(object).transpose()?;
     match &operations[index].1 {
         Secret => Err(Error::Credentials),
         Stream => Err(Error::Stream),
         QueryFlag(_) => Err(Error::Unresolved),
         Safe => Ok(()),
-        Conditional(condition, members) => condition.check(body.ok_or(Error::Unresolved)?, members),
+        Conditional(condition, members) => {
+            condition.check(&fields.ok_or(Error::Unresolved)?, members)
+        }
     }
 }
 
 impl Condition {
-    fn check(&self, body: &str, members: &str) -> Result<(), Error> {
-        let fields = serde_json::Deserializer::from_str(body)
-            .deserialize_map(Fields)
-            .map_err(Error::InputJson)?;
+    fn check(&self, fields: &BTreeMap<String, &RawValue>, members: &str) -> Result<(), Error> {
         if fields
             .keys()
             .any(|key| !members.split_ascii_whitespace().any(|m| m == key))
@@ -103,12 +105,48 @@ impl Condition {
                 fields.contains_key("ClientSecret")
                     || (flag("GenerateSecret")? && !flag("PublishSecretsInAWSSecretsManager")?)
             }
+            TestState => {
+                // A task can return an AWS reply as output even with revealSecrets off.
+                flag("revealSecrets")? || !local_state(fields)?
+            }
         };
         if exposes {
             return Err(Error::Credentials);
         }
         Ok(())
     }
+}
+
+fn string(fields: &BTreeMap<String, &RawValue>, key: &str) -> Result<String, Error> {
+    let value = fields.get(key).ok_or(Error::Unresolved)?.get();
+    if !value.starts_with('"') {
+        return Err(Error::Unresolved);
+    }
+    serde_json::from_str(value).map_err(Error::InputJson)
+}
+
+fn local_state(fields: &BTreeMap<String, &RawValue>) -> Result<bool, Error> {
+    let definition = string(fields, "definition")?;
+    let mut state = object(&definition)?;
+    if fields.contains_key("stateName") {
+        let name = string(fields, "stateName")?;
+        let states = object(state.get("States").ok_or(Error::Unresolved)?.get())?;
+        state = object(states.get(&name).ok_or(Error::Unresolved)?.get())?;
+    }
+    Ok(matches!(
+        string(&state, "Type")?.as_str(),
+        "Pass" | "Choice" | "Wait" | "Succeed" | "Fail"
+    ))
+}
+
+pub(super) fn object(body: &str) -> Result<BTreeMap<String, &RawValue>, Error> {
+    if !body.trim_start().starts_with('{') {
+        return Err(Error::Object);
+    }
+    let mut json = serde_json::Deserializer::from_str(body);
+    let fields = json.deserialize_map(Fields).map_err(Error::InputJson)?;
+    json.end().map_err(Error::InputJson)?;
+    Ok(fields)
 }
 
 // AWS receives the original bytes, so a last-wins JSON map cannot decide which flag it sees.
@@ -138,6 +176,13 @@ fn split_uri(uri: &str) -> (&str, &str) {
 
 fn pair(field: &str) -> (&str, &str) {
     field.split_once('=').unwrap_or((field, ""))
+}
+
+pub(super) fn field_name(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 fn matches_path(template: &str, path: &str) -> bool {
@@ -170,13 +215,14 @@ impl Route {
             Required(key) => {
                 matches!(query.get(key).map(Vec::as_slice), Some([value]) if !value.is_empty())
             }
-            Optional(_) | Repeated(_) => true,
+            Optional(_) | Repeated(_) | StringMap => true,
         }) && selectors().all(|(k, v)| query.get(k).is_some_and(|values| values == &[v]))
             && query.iter().all(|(key, values)| {
                 selectors().any(|(k, _)| k == *key)
                     || self.query.iter().any(|arg| match arg {
                         Required(name) | Optional(name) => name == key && values.len() == 1,
                         Repeated(name) => name == key,
+                        StringMap => field_name(key) && values.len() == 1,
                     })
             })
     }
@@ -273,6 +319,7 @@ mod tests {
                             Format::Json(..) => vec![match rule {
                                 Conditional(Forbid(key), _) => format!(r#"{{"{key}":true}}"#),
                                 Conditional(ClientSecret, _) => r#"{"GenerateSecret":true}"#.into(),
+                                Conditional(TestState, _) => r#"{"revealSecrets":true}"#.into(),
                                 _ => "{}".into(),
                             }],
                             Format::RestJson | Format::RestXml => panic!("{name}"),
