@@ -1,5 +1,6 @@
 use super::Error;
 
+#[derive(PartialEq)]
 enum Address {
     Regional(&'static str),
     Global(&'static str, &'static str),
@@ -115,6 +116,12 @@ impl Service {
             names.sort_by_cached_key(|candidate| strsim::levenshtein(name, candidate));
             Error::UnknownService(names.into_iter().take(3).collect::<Vec<_>>().join(", "))
         })
+    }
+
+    pub fn shares_endpoint(&self, name: &str) -> bool {
+        SERVICES
+            .iter()
+            .any(|other| other.name == name && other.address == self.address)
     }
 
     pub fn region<'a>(&self, region: Option<&'a str>) -> Result<&'a str, Error> {

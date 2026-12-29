@@ -89,6 +89,8 @@ fn component_exposes_one_command_with_examples_and_services() {
         panic!("no help")
     };
     println!("{stdout}");
+    assert!(stdout.contains("credentials, signing material or secret values"));
+    assert!(stdout.contains("Only %20"));
     assert!(stdout.contains("jq '") && stdout.contains("member and item"));
     assert!(stdout.contains("Extra headers, XML request bodies and raw file bytes"));
     let metadata: Value = serde_json::from_str(include_str!("botocore-1.45.9.json")).unwrap();
@@ -337,10 +339,10 @@ fn native_rejects_bad_inputs_before_http_even_for_direct_invocation() {
         ("backup", REGION, "GET", vec!["//other.invalid"]),
         ("backup", REGION, "GET", vec!["https://other.invalid/"]),
         ("backup", REGION, "GET", vec!["/\\other.invalid"]),
-        ("rds", REGION, "List", vec!["bad"]),
-        ("dynamodb", REGION, "List", vec!["[]"]),
-        ("dynamodb", REGION, "List", vec!["{}", "{}"]),
-        ("backup", REGION, "POST", vec!["/", "{"]),
+        ("rds", REGION, "DescribeDBClusters", vec!["bad"]),
+        ("dynamodb", REGION, "DescribeTable", vec!["[]"]),
+        ("dynamodb", REGION, "DescribeTable", vec!["{}", "{}"]),
+        ("backup", REGION, "PUT", vec!["/backup-vaults/example", "{"]),
         ("s3", REGION, "PUT", vec!["/example", "<x/>"]),
     ] {
         let input = json!({"service":service,"region":region,"operation":operation,"parameters":parameters});
@@ -354,7 +356,10 @@ fn native_rejects_bad_inputs_before_http_even_for_direct_invocation() {
 #[test]
 fn native_broker_refusal_is_preserved_without_retry() {
     let native = Native::<Aws>::new();
-    let out = native.call("aws.call", &proposal(&["backup", "GET", "/"]).0.to_string());
+    let out = native.call(
+        "aws.call",
+        &proposal(&["backup", "GET", "/copy-jobs/"]).0.to_string(),
+    );
     assert_eq!(native.requests().len(), 1);
     assert_ne!(out.status, 0);
     assert_eq!(out.stderr, "denied: no HTTP script\n");
@@ -363,7 +368,7 @@ fn native_broker_refusal_is_preserved_without_retry() {
 
 #[test]
 fn native_output_limit_applies_to_complete_json_after_conversion() {
-    let input = proposal(&["backup", "GET", "/"]).0.to_string();
+    let input = proposal(&["backup", "GET", "/copy-jobs/"]).0.to_string();
     let call = |body: &str| {
         Native::<Aws>::new()
             .http(HttpScript::new(
@@ -393,7 +398,7 @@ fn native_output_limit_applies_to_complete_json_after_conversion() {
 
 #[test]
 fn native_malformed_replies_do_not_leak_partial_results() {
-    let input = proposal(&["backup", "GET", "/"]).0.to_string();
+    let input = proposal(&["backup", "GET", "/copy-jobs/"]).0.to_string();
     for body in [
         r#"{"first":true,"second":"#,
         "<Response><item>first</item>",
@@ -410,4 +415,299 @@ fn native_malformed_replies_do_not_leak_partial_results() {
         assert!(!out.stderr.is_empty());
         assert!(out.stdout.is_empty());
     }
+}
+
+fn direct(args: &[&str]) -> Value {
+    json!({"service":args[0],"region":REGION,"operation":args[1],"parameters":args[2..]})
+}
+
+#[test]
+fn credential_replies_never_reach_http() {
+    let mut counts = Vec::new();
+    let mut reasons = Vec::new();
+    for args in [
+        &["ecr", "GetAuthorizationToken", "{}"][..],
+        &["sts", "AssumeRole", "RoleSessionName=example"],
+        &["iam", "CreateAccessKey", "UserName=example"],
+        &[
+            "secretsmanager",
+            "GetSecretValue",
+            r#"{"SecretId":"example"}"#,
+        ],
+        &["apigateway", "GET", "/apikeys/example?includeValue=true"],
+    ] {
+        for input in [proposal(args).0, direct(args)] {
+            let native = Native::<Aws>::new();
+            let out = native.call("aws.call", &input.to_string());
+            counts.push(native.requests().len());
+            assert!(out.stdout.is_empty());
+            assert_ne!(out.status, 0);
+            assert!(!out.stderr.contains("example"));
+            reasons.push(out.stderr);
+        }
+    }
+    assert_eq!(counts, [0; 10]);
+    assert_eq!(reasons, [CREDENTIALS; 10]);
+}
+
+const CREDENTIALS: &str =
+    "AWS can return credentials, signing material or secret values. Request metadata instead.\n";
+
+fn refused_before_http(args: &[&str]) -> String {
+    let native = Native::<Aws>::new();
+    let out = native.call("aws.call", &direct(args).to_string());
+    assert!(native.requests().is_empty(), "{args:?}");
+    assert_eq!(out.status, 2, "{args:?}: {}", out.stderr);
+    assert!(out.stdout.is_empty());
+    assert!(!out.stderr.is_empty() && !out.stderr.contains("example"));
+    out.stderr
+}
+
+#[test]
+fn nested_credentials_signatures_and_bearer_links_are_refused() {
+    for args in [
+        &["sts", "AssumeRoleWithWebIdentity"][..],
+        &["sts", "GetScopedCredentials"],
+        &["sts", "GetWebIdentityToken"],
+        &["iam", "CreateVirtualMFADevice"],
+        &["iam", "ResetServiceSpecificCredential"],
+        &["secretsmanager", "BatchGetSecretValue", "{}"],
+        &["secretsmanager", "GetRandomPassword", "{}"],
+        &["ec2", "CreateKeyPair"],
+        &["ec2", "DescribeVpnConnections"],
+        &["ec2", "GetVpnConnectionDeviceSampleConfiguration"],
+        &["redshift", "GetClusterCredentialsWithIAM"],
+        &["redshift", "GetIdentityCenterAuthToken"],
+        &["acm", "ExportCertificate", "{}"],
+        &["acm", "GetAcmeExternalAccountBindingCredentials", "{}"],
+        &["kms", "Decrypt", "{}"],
+        &["kms", "GenerateDataKeyPair", "{}"],
+        &["kms", "DeriveSharedSecret", "{}"],
+        &["kms", "Sign", "{}"],
+        &["kms", "GenerateMac", "{}"],
+        &["codepipeline", "PollForJobs", "{}"],
+        &["codepipeline", "PollForThirdPartyJobs", "{}"],
+        &["codebuild", "CreateWebhook", "{}"],
+        &["cognito-idp", "InitiateAuth", "{}"],
+        &["cognito-idp", "DescribeIdentityProvider", "{}"],
+        &["ecs", "ExecuteCommand", "{}"],
+        &["ssm", "StartSession", "{}"],
+        &["ssm", "CreateActivation", "{}"],
+        &["stepfunctions", "GetActivityTask", "{}"],
+        &["wafv2", "ListAPIKeys", "{}"],
+        &["glue", "GetJobUpgradeAnalysis", "{}"],
+        &["ecr", "GetDownloadUrlForLayer", "{}"],
+        &["apigatewayv2", "GET", "/apikeys/example?includeValue=true"],
+        &["apigateway", "GET", "/apikeys?limit=1&includeValues=true"],
+        &["apigateway", "POST", "/apikeys", "{}"],
+        &["apigateway", "PATCH", "/apikeys/example", "{}"],
+        &["apigateway", "GET", "/usageplans/example/keys"],
+        &["apigatewayv2", "GET", "/usageplans/example/keys/example"],
+        &[
+            "apigateway",
+            "GET",
+            "/usageplans/example/usage?startDate=2025-01-01&endDate=2025-01-02",
+        ],
+        &[
+            "apigatewayv2",
+            "PATCH",
+            "/usageplans/example/keys/example/usage",
+        ],
+        &["s3", "GET", "/example?session"],
+        &["s3", "GET", "/example?session="],
+        &["lambda", "GET", "/2015-03-31/functions/example"],
+        &[
+            "lambda",
+            "GET",
+            "/2018-10-31/layers?Arn=example&find=LayerVersion",
+        ],
+        &["athena", "GET", "/sessions/example/endpoint"],
+        &[
+            "efs",
+            "POST",
+            "/2015-02-01/file-systems/example/mount-sessions",
+        ],
+        &["sesv2", "GET", "/v2/email/export-jobs/example"],
+    ] {
+        assert_eq!(refused_before_http(args), CREDENTIALS, "{args:?}");
+    }
+}
+
+#[test]
+fn only_unambiguous_flags_can_exclude_secrets() {
+    for args in [
+        ["glue", "GetConnections", "{}"],
+        ["glue", "GetConnection", r#"{"HidePassword":false}"#],
+        ["ssm", "GetParameters", r#"{"WithDecryp\u0074ion":true}"#],
+        ["ssm", "GetParameterHistory", r#"{"WithDecryption":true}"#],
+        ["ssm", "GetParametersByPath", r#"{"WithDecryption":true}"#],
+        ["stepfunctions", "TestState", r#"{"revealSecrets":true}"#],
+        ["logs", "FilterLogEvents", r#"{"unmask":true}"#],
+        [
+            "cognito-idp",
+            "CreateUserPoolClient",
+            r#"{"GenerateSecret":true}"#,
+        ],
+    ] {
+        assert_eq!(refused_before_http(&args), CREDENTIALS);
+    }
+    for body in [
+        r#"{"WithDecryption":true,"WithDecryption":false}"#,
+        r#"{"WithDecryption":false,"WithDecryp\u0074ion":true}"#,
+        r#"{"WithDecryption":"false"}"#,
+        r#"{"WithDecryption":null}"#,
+        r#"{"WithDecryption":1}"#,
+        r#"{"WithDecryption":{"WithDecryption":false}}"#,
+        r#"{"withDecryption":true}"#,
+        r#"{"WithDecryption":false,"WithDecryption\u0000":true}"#,
+        r#"{"WithDecryption":"#,
+        "null",
+        "[]",
+        "",
+    ] {
+        refused_before_http(&["ssm", "GetParameter", body]);
+    }
+}
+
+#[test]
+fn alternate_dispatch_and_unresolved_operations_stop_locally() {
+    for args in [
+        &["ecr", "getauthorizationtoken", "{}"][..],
+        &["ecr", "DescribeRepositories.GetAuthorizationToken", "{}"],
+        &["ecr", "DescribeRepositories\r\nx-amz-target: example", "{}"],
+        &["sts", "AssumeRole "],
+        &["sts", "GetCallerIdentity", "action=AssumeRole"],
+        &["iam", "ListRoles", "Action=CreateAccessKey"],
+        &["iam", "ListRoles", "Version=example"],
+        &["iam", "ListRoles", "%41ction=CreateAccessKey"],
+        &["iam", "ListRoles", "Marker=example", "marker=example"],
+        &["iam", "ListRoles&Action=CreateAccessKey"],
+        &["secretsmanager", "GetSecretValue\0", "{}"],
+        &[
+            "apigateway",
+            "GET",
+            "/apikeys/example",
+            r#"{"includeValue":true}"#,
+        ],
+        &[
+            "apigateway",
+            "GET",
+            "/apikeys/example?includeValue=false&includeValue=true",
+        ],
+        &["apigateway", "GET", "/apikeys/example?IncludeValue=true"],
+        &["apigateway", "GET", "/apikeys/example?include%56alue=true"],
+        &["apigateway", "GET", "/apikeys/example?includeValue=%74rue"],
+        &["apigateway", "GET", "/apikeys/example?includeValue="],
+        &["apigateway", "GET", "/apikeys?includeValues"],
+        &["apigatewayv2", "GET", "/apikeys?includeValues=1"],
+        &[
+            "apigatewayv2",
+            "GET",
+            "/%61pikeys/example?includeValue=true",
+        ],
+        &[
+            "apigateway",
+            "GET",
+            "/restapis/../apikeys?includeValues=true",
+        ],
+        &[
+            "apigateway",
+            "GET",
+            "/restapis/%2e%2e/apikeys?includeValues=true",
+        ],
+        &["apigateway", "GET", "/apikeys//example?includeValue=true"],
+        &["s3", "GET", "?session"],
+        &["s3", "GET", "/example/?session"],
+        &["s3", "GET", "/example?location&session"],
+        &["s3", "GET", "/example?%73ession"],
+        &["s3", "GET", "/example?prefix=x;session"],
+        &[
+            "lambda",
+            "GET",
+            "/2018-10-31/layers?find=LayerVersion&find=other",
+        ],
+        &["backup", "GET", "/"],
+        &["backup", "POST", "/copy-jobs/"],
+        &["sts", "UnknownOperation"],
+        &["dynamodb", "UnknownOperation", "{}"],
+    ] {
+        refused_before_http(args);
+    }
+    assert_eq!(
+        refused_before_http(&["s3", "GET", "/example/file"]),
+        "AWS streams and file reads are unsupported. Request metadata instead.\n"
+    );
+}
+
+#[test]
+fn metadata_and_non_decrypting_calls_still_reach_the_broker() {
+    for args in [
+        &["iam", "ListAccessKeys"][..],
+        &["iam", "GetCredentialReport"],
+        &["sts", "GetCallerIdentity"],
+        &["ec2", "DescribeKeyPairs"],
+        &[
+            "secretsmanager",
+            "DescribeSecret",
+            r#"{"SecretId":"example"}"#,
+        ],
+        &["secretsmanager", "ListSecrets", "{}"],
+        &["kms", "GetPublicKey", "{}"],
+        &["kms", "GenerateDataKeyWithoutPlaintext", "{}"],
+        &["glue", "GetConnections", r#"{"HidePassword":true}"#],
+        &[
+            "ssm",
+            "GetParameter",
+            r#"{"Name":"example","WithDecryption":false}"#,
+        ],
+        &["ssm", "GetParametersByPath", r#"{"Path":"/example"}"#],
+        &["stepfunctions", "TestState", r#"{"revealSecrets":false}"#],
+        &[
+            "cognito-idp",
+            "CreateUserPoolClient",
+            r#"{"GenerateSecret":true,"PublishSecretsInAWSSecretsManager":true}"#,
+        ],
+        &["apigateway", "GET", "/apikeys/example"],
+        &[
+            "apigatewayv2",
+            "GET",
+            "/apikeys?includeValues=false&limit=2",
+        ],
+        &["apigateway", "DELETE", "/apikeys/example"],
+        &[
+            "s3",
+            "GET",
+            "/example?list-type=2&continuation-token=page%2B2%3D",
+        ],
+        &["s3", "GET", "/example/two%20words/file?tagging"],
+        &["lambda", "GET", "/2018-10-31/layers?Marker=example"],
+    ] {
+        let native = Native::<Aws>::new();
+        let out = native.call("aws.call", &proposal(args).0.to_string());
+        assert_eq!(native.requests().len(), 1, "{args:?}: {}", out.stderr);
+        assert_eq!(out.stderr, "denied: no HTTP script\n");
+    }
+}
+
+#[test]
+fn repository_and_api_key_metadata_keep_their_wire_requests() {
+    let out = exchange(
+        &["ecr", "DescribeRepositories", "{}"],
+        "api.ecr.eu-central-1.amazonaws.com",
+        target(
+            "1.1",
+            "AmazonEC2ContainerRegistry_V20150921.DescribeRepositories",
+            "{}",
+        ),
+        reply(200, r#"{"repositories":[]}"#),
+    );
+    assert_eq!(success(out), json!({"repositories":[]}));
+    let path = "/apikeys/example?includeValue=false";
+    let out = exchange(
+        &["apigateway", "GET", path],
+        "apigateway.eu-central-1.amazonaws.com",
+        Request::new("GET", path).unwrap(),
+        reply(200, r#"{"name":"example"}"#),
+    );
+    assert_eq!(success(out), json!({"name":"example"}));
 }

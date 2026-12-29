@@ -1,6 +1,8 @@
+mod operation;
 mod reply;
 mod services;
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
 use dekopon_provider_sdk::provider::{
@@ -49,10 +51,15 @@ pub struct Call {
 fn help() -> String {
     format!(
         r#"One request per command. Operations can change resources and incur AWS charges.
+The grant and role control reads and writes. Before HTTP, aws refuses operations
+that can return credentials, signing material or secret values. Unknown operations
+and ambiguous requests also fail. Request metadata or omit decryption instead.
 Form takes Key=value arguments with AWS dotted names for lists.
 JSON takes one object (use {{}} for no parameters).
 REST takes METHOD /path?query and an optional JSON body. Use /bucket/key for S3.
 Extra headers, XML request bodies and raw file bytes are unsupported.
+Use commercial regions. No streams, downloads or redirects. Only %20 can be
+escaped in a path. Use the bucket's own region for S3.
 
 aws rds DescribeDBClusters DBClusterIdentifier=example --region eu-central-1 --secret drn:secret:example/reader
 aws dynamodb DescribeTable '{{"TableName":"example"}}' --region eu-central-1 --secret drn:secret:example/reader
@@ -120,12 +127,19 @@ impl Call {
         let args = self.parameters;
         match service.format {
             Format::Form(version) => {
+                operation::named(&self.service, &op, None)?;
+                let mut keys = BTreeSet::from(["action".to_owned(), "version".to_owned()]);
                 let mut form = form_urlencoded::Serializer::new(String::new());
                 form.append_pair("Action", &op)
                     .append_pair("Version", version);
                 for field in &args {
                     let (key, value) = field.split_once('=').ok_or(Error::Field)?;
-                    if key.is_empty() || matches!(key, "Action" | "Version") {
+                    if key.is_empty()
+                        || !key
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                        || !keys.insert(key.to_ascii_lowercase())
+                    {
                         return Err(Error::Field);
                     }
                     form.append_pair(key, value);
@@ -141,17 +155,20 @@ impl Call {
                 let [body] = args.as_slice() else {
                     return Err(Error::Object);
                 };
-                let body = serde_json::from_str::<&RawValue>(body).map_err(Error::InputJson)?;
-                if !body.get().starts_with('{') {
+                let body = serde_json::from_str::<&RawValue>(body)
+                    .map_err(Error::InputJson)?
+                    .get();
+                if !body.starts_with('{') {
                     return Err(Error::Object);
                 }
+                operation::named(&self.service, &op, Some(body))?;
                 Ok(Request::new(method::POST, format!("{origin}/"))?
                     .with_header(Header::text(
                         "content-type",
                         format!("application/x-amz-json-{version}"),
                     )?)
                     .with_header(Header::text("x-amz-target", format!("{target}.{op}"))?)
-                    .with_body(body.get()))
+                    .with_body(body))
             }
             Format::RestJson | Format::RestXml => {
                 let (path, body) = args.split_first().ok_or(Error::Path)?;
@@ -162,8 +179,9 @@ impl Call {
                 {
                     return Err(Error::Path);
                 }
-                let path = path.strip_prefix('/').unwrap_or(path);
-                let req = Request::new(op, format!("{origin}/{path}"))?;
+                let path = format!("/{}", path.strip_prefix('/').unwrap_or(path));
+                operation::rest(service, &op, &path, body)?;
+                let req = Request::new(op, format!("{origin}{path}"))?;
                 match body {
                     [] => Ok(req),
                     [json] if service.format == Format::RestJson => {
@@ -188,13 +206,27 @@ pub enum Error {
     MissingRegion,
     #[error("Use lowercase letters, digits and hyphens in --region.")]
     InvalidRegion,
-    #[error("Use Key=value with AWS dotted names. The command supplies Action and Version.")]
+    #[error(
+        "AWS can return credentials, signing material or secret values. Request metadata instead."
+    )]
+    Credentials,
+    #[error(
+        "Cannot determine the AWS operation or credential exposure. Check the AWS operation, route and flags. Run aws --help for formats."
+    )]
+    Unresolved,
+    #[error("AWS streams and file reads are unsupported. Request metadata instead.")]
+    Stream,
+    #[error(
+        "Use distinct Key=value fields with AWS dotted names. The command supplies Action and Version."
+    )]
     Field,
     #[error("Pass one JSON object. Use {{}} for no parameters.")]
     Object,
     #[error("Invalid JSON argument: {0}")]
     InputJson(serde_json::Error),
-    #[error("Use a REST path starting with / and an optional query, without a host or fragment.")]
+    #[error(
+        "Use a REST path starting with / and an optional query. Omit the host, dot segments and fragment. Only %20 escapes are supported in the path."
+    )]
     Path,
     #[error("Pass at most one JSON body. REST services with XML replies accept only a path.")]
     RestBody,
@@ -226,6 +258,9 @@ impl Failure for Error {
             Self::UnknownService(_)
             | Self::MissingRegion
             | Self::InvalidRegion
+            | Self::Credentials
+            | Self::Unresolved
+            | Self::Stream
             | Self::Field
             | Self::Object
             | Self::InputJson(_)
