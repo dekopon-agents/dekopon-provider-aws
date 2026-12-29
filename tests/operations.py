@@ -31,6 +31,8 @@ SECRET = {
         UserPoolClientType.ClientSecret IdentityProviderType.ProviderDetails
         AssociateSoftwareTokenResponse.SecretCode VerifySoftwareTokenResponse.Session
         SignUpResponse.Session ConfirmSignUpResponse.Session UserImportJobType.PreSignedUrl""",
+    # Recorded settings can also appear in query results, with no assurance of masking.
+    "config": "BaseConfigurationItem.configuration ConfigurationItem.configuration Results",
     "datasync": "FsxProtocolSmb.Password",
     "ec2": """KeyPair.KeyMaterial GetPasswordDataResult.PasswordData S3Storage.UploadPolicySignature
         TunnelOption.PreSharedKey VpnConnection.CustomerGatewayConfiguration
@@ -73,8 +75,9 @@ SECRET = {
         AwsOpenSearchServiceDomainMasterUserOptionsDetails.MasterUserPassword
         CreateConnectorV2Response.AuthUrl JiraCloudDetail.AuthUrl""",
     "sesv2": "CreateDnsSetupUrlResponse.SetupUrl ExportDestination.S3Url FailureInfo.FailedRecordsS3Url",
-    # Both maps include the device registration token.
-    "sns": "Endpoint.Attributes GetEndpointAttributesResponse.Attributes",
+    # Endpoint attributes can include device tokens, and subscription URLs can include passwords.
+    "sns": """Endpoint.Attributes GetEndpointAttributesResponse.Attributes
+        GetSubscriptionAttributesResponse.Attributes""",
     "ssm": """CreateActivationResult.ActivationCode Credentials.SecretAccessKey
         StartSessionResponse.TokenValue ResumeSessionResponse.TokenValue Parameter.Value ParameterHistory.Value
         GetDeployablePatchSnapshotForInstanceResult.SnapshotDownloadUrl AttachmentContent.Url
@@ -85,7 +88,9 @@ SECRET = {
     "sts": """Credentials.SecretAccessKey GetWebIdentityTokenResponse.WebIdentityToken
         GetCertificateResponse.Certificate ProvidedContext.ContextAssertion""",
     "support": "DownloadUrl.url UploadUrl.url",
-    "wafv2": "CreateAPIKeyResponse.APIKey APIKeySummary.APIKey GenerateMobileSdkReleaseUrlResponse.Url",
+    # A header secret can appear in both a sampled request and the rule that matches it.
+    "wafv2": """CreateAPIKeyResponse.APIKey APIKeySummary.APIKey GenerateMobileSdkReleaseUrlResponse.Url
+        HTTPRequest.Headers ByteMatchStatement.SearchString""",
 }
 
 # The operation contract qualifies the shared shape, or describes output it omits.

@@ -54,6 +54,10 @@ fn help() -> String {
 The grant and role control reads and writes. Before HTTP, aws refuses operations
 that can return credentials, signing material or secret values. Unknown operations
 and ambiguous requests also fail. Request metadata or omit decryption instead.
+The command refuses WAF request samples and rules, SNS subscription attributes and
+potentially sensitive settings recorded by AWS Config. For metadata, try
+wafv2 ListWebACLs, sns ListTopics or config ListDiscoveredResources.
+
 Form takes Key=value arguments with AWS dotted names for lists.
 JSON takes one object (use {{}} for no parameters).
 REST takes METHOD /path?query and an optional JSON body. Use /bucket/key for S3.
