@@ -12,6 +12,8 @@ Before sending HTTP, the capability checks the operation against pinned AWS mode
 
 One possible secret in a nested field rules out the entire reply. For example, CloudFront distribution details can contain origin credentials, and a CloudFormation resource ID can be a signed link. Try `ListStacks` for stack metadata or `ListExecutions` for Step Functions status. Even routine reads such as `DescribeListeners`, `DescribeCluster` and `GetDocument` can fail locally.
 
+WAF request samples can include cookies and authorization headers, and rules can match a secret header value. SNS subscription attributes can include a password in the endpoint URL. The command refuses these reads and blocks potentially sensitive settings recorded by AWS Config, including query results. For metadata, try `wafv2 ListWebACLs`, `sns ListTopics` or `config ListDiscoveredResources`.
+
 Logs Insights queries can unmask protected data. The command refuses both starting a query and fetching results by ID. Use `FilterLogEvents` without `unmask` for masked events. The role still needs to limit access to application data, including logs, function results and table rows where someone might have stored a secret.
 
 ## Reading replies

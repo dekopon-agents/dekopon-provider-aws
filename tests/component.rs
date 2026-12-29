@@ -90,6 +90,13 @@ fn component_exposes_one_command_with_examples_and_services() {
     };
     println!("{stdout}");
     assert!(stdout.contains("credentials, signing material or secret values"));
+    for read in [
+        "wafv2 ListWebACLs",
+        "sns ListTopics",
+        "config ListDiscoveredResources",
+    ] {
+        assert!(stdout.contains(read), "{read}");
+    }
     assert!(stdout.contains("Only %20"));
     assert!(stdout.contains("jq '") && stdout.contains("member and item"));
     assert!(stdout.contains("Extra headers, XML request bodies and raw file bytes"));
@@ -619,6 +626,27 @@ fn integrated_aws_results_require_known_safe_outputs() {
 }
 
 #[test]
+fn sensitive_waf_sns_and_config_reads_never_reach_http() {
+    check_credential_refusals(&[
+        &["wafv2", "GetSampledRequests", "{}"],
+        &["wafv2", "GetRuleGroup", "{}"],
+        &["wafv2", "GetWebACL", "{}"],
+        &["wafv2", "GetWebACLForResource", "{}"],
+        &[
+            "sns",
+            "GetSubscriptionAttributes",
+            "SubscriptionArn=example",
+        ],
+        &["config", "BatchGetAggregateResourceConfig", "{}"],
+        &["config", "BatchGetResourceConfig", "{}"],
+        &["config", "GetAggregateResourceConfig", "{}"],
+        &["config", "GetResourceConfigHistory", "{}"],
+        &["config", "SelectAggregateResourceConfig", "{}"],
+        &["config", "SelectResourceConfig", "{}"],
+    ]);
+}
+
+#[test]
 fn endpoint_attributes_can_contain_device_tokens() {
     check_credential_refusals(&[
         &["sns", "GetEndpointAttributes", "EndpointArn=example"],
@@ -954,7 +982,13 @@ fn metadata_and_non_decrypting_calls_still_reach_the_broker() {
             "GET",
             "/2020-05-31/distributionsByCachePolicyId/example",
         ],
+        &["wafv2", "ListWebACLs", r#"{"Scope":"REGIONAL"}"#],
         &["sns", "ListTopics"],
+        &[
+            "config",
+            "ListDiscoveredResources",
+            r#"{"resourceType":"AWS::EC2::Instance"}"#,
+        ],
         &["codepipeline", "ListPipelines", "{}"],
         &[
             "logs",
