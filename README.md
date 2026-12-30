@@ -1,48 +1,88 @@
-# dekopon-provider-aws
+# AWS for Dekopon
 
-A [Dekopon](https://github.com/dekopon-agents/dekopon) agent can call an AWS operation and pipe its JSON reply to `jq`. Run `aws --help` for service names, request formats and available logins.
+A [Dekopon](https://github.com/dekopon-agents/dekopon) agent can use `aws` to call one AWS operation
+and get its answer as JSON. The broker signs the request with a short-lived role session.
+No static AWS key is stored, and the agent sees only the login's name.
+
+For example, ask the agent to list failed AWS Backup copy jobs.
 
 ```sh
 aws backup GET '/copy-jobs/?state=FAILED' --region eu-central-1 --secret drn:secret:example/reader
 ```
 
-The `aws.call` capability proposes the named login, signing service and region. The broker checks the grant, exchanges its web identity for a short-lived role session and signs the request. The plugin never holds the signing credentials. The grant and AWS role determine which operations can run, including writes. There is no confirmation or automatic retry.
+An empty list looks like `{"CopyJobs":[]}`. Use AWS's commercial regions. `aws --help` lists the services.
 
-Before sending HTTP, the capability checks the operation against pinned AWS models. It refuses replies that can carry credentials, signing material or secret values, including newly issued credentials and presigned URLs. This applies even to direct calls with a permissive role. For example, API Gateway key metadata is available with `includeValue=false`. Asking for the value fails locally. Unknown operations, ambiguous routes and unrecognized exposure flags also fail locally.
+## Install
 
-One possible secret in a nested field rules out the entire reply. For example, CloudFront distribution details can contain origin credentials, and a CloudFormation resource ID can be a signed link. Try `ListStacks` for stack metadata or `ListExecutions` for Step Functions status. Even routine reads such as `DescribeListeners`, `DescribeCluster` and `GetDocument` can fail locally.
+1. **[Install by digest](https://dekopon-agents.github.io/providers/ship/#install).** In `providers.yaml`,
+   use `ghcr.io/dekopon-agents/provider-aws` with the manifest digest from the
+   [AWS release](https://github.com/dekopon-agents/dekopon-provider-aws/releases/latest).
+   Include your other providers in that set. In `broker.yaml`, replace `providers` with `providerSet`
+   and merge the AWS grant under `capabilities`.
 
-WAF request samples can include cookies and authorization headers, and rules can match a secret header value. SNS subscription attributes can include a password in the endpoint URL. The command refuses these reads and blocks potentially sensitive settings recorded by AWS Config, including query results. For metadata, try `wafv2 ListWebACLs`, `sns ListTopics` or `config ListDiscoveredResources`.
+   ```yaml
+   secretMapPath: secret-map.yaml
+   providerSet:
+     lockPath: cache/providers.lock.yaml
+     storePath: cache/store
+   capabilities:
+     aws:
+       constraints:
+         timeoutMs: 30000
+         http:
+           allowedHosts: [backup.eu-central-1.amazonaws.com]
+           allowedMethods: [GET]
+           maxRequests: 1
+           maxRequestBytes: 65536
+           maxResponseBytes: 4194304
+       capabilities:
+         aws.call: {}
+   ```
 
-Logs Insights queries can unmask protected data. The command refuses both starting a query and fetching results by ID. Use `FilterLogEvents` without `unmask` for masked events. The role still needs to limit access to application data, including logs, function results and table rows where someone might have stored a secret.
+2. **In AWS, let the broker assume a role.** Publish the broker's OpenID Connect discovery document
+   and public key, then register the issuer in IAM. Limit `sts:AssumeRoleWithWebIdentity` to that issuer,
+   the STS endpoint as audience and one person (`drn:principal:NAME`) as subject. The agent is never
+   the subject. Grant the role only `backup:ListCopyJobs` for this example.
 
-## Reading replies
+   Under `secrets` in `secret-map.yaml` (mode `0600`), adapt
+   [Dekopon's S3 login](https://github.com/dekopon-agents/dekopon/blob/main/docs/authorization.md#short-lived-logins)
+   to your issuer, signing key and role. Rename `drn:secret:example/reports` to
+   `drn:secret:example/reader` throughout. Set its `destinations` to
+   `[backup.eu-central-1.amazonaws.com]` and its `bindings` to
 
-Each command makes one request. JSON replies keep their original values. An empty success prints `null`. XML replies keep the root element and text values. Siblings with the same name become a list, as do `member` and `item` even when they occur once. Other single elements keep their shape. XML attributes and namespace declarations are omitted.
+   ```yaml
+   - id: backup-jobs
+     capabilities: [aws.call]
+     sink: awsSigV4
+     operation: backup.list-copy-jobs
+     allowedHosts: [backup.eu-central-1.amazonaws.com]
+     allowedMethods: [GET]
+     allowedPaths: [{match: exact, path: /copy-jobs/}]
+     allowQuery: true
+   ```
 
-The output limit is 1 MiB. Ask for a smaller page if needed. For example, pass `MaxRecords=20` to RDS, then repeat the call with `Marker=...` from the last result. A broker response limit may apply first. A failed command writes its reason to stderr. If a reply fails after a write, check the resource before repeating the operation.
+3. **Permit it.** Set `credentials.aws` for the agent to `[drn:secret:example/reader]`. Give the person
+   a Cedar permit for `aws.call` and one for `secret.use` on that login. Pin `context.via` and
+   `context.agent` in both. From the configuration directory, run as the broker user
 
-## Limits
+   ```sh
+   dekopon-brokerd check broker.yaml --provider-set providers.yaml --store cache
+   ```
 
-Use commercial AWS regions. For S3, put the bucket in the path and supply its region. The command does not follow redirects to another region. The broker refuses to sign paths with percent escapes other than `%20`, including an ARN that needs `%2F` inside a path segment.
+   Restart the broker and ask the agent to list failed copy jobs.
 
-REST calls support a method and path with an optional query. REST services returning JSON can also take a JSON body. Operations requiring extra headers, XML request bodies, raw file data, downloads or streams are unsupported.
+## What it leaves open
 
-## Local validation
+- **The grant and role control reads and writes.** An agent can write or delete without confirmation.
+  Dekopon never retries automatically. If a write loses its reply, check the resource before trying again.
+- **The plugin refuses operations whose answer can hold a password, a key or a signed link,** even when the
+  role allows them. It can't see a secret that somebody put in a log line, a table row or a function's
+  result, so keep the role away from those.
+- AWS charges for calls to some services.
 
-With [provider-workflows](https://github.com/dekopon-agents/provider-workflows) checked out alongside this repository, run the following commands. The tests use scripted responses and make no AWS calls.
+## Licence
 
-```sh
-../provider-workflows/build.sh
-DEKOPON_PROVIDER_COMPONENT="$PWD/aws-provider.wasm" cargo test --locked
-```
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you choose.
 
-To add a service, update `src/services.rs` and `tests/botocore-1.45.9.json`. Use the latest service model and the commercial partition's `aws-global` signing scope from `endpoints.json`. Review the output shapes and operation descriptions in the pinned wheel before updating `tests/operations.py`. AWS can put a signed URL in a field named `Location` and mark an ordinary paging token sensitive.
-
-To verify the checked-in operation catalog with a local copy of the wheel, run
-
-```sh
-python3 tests/operations.py botocore-1.45.9-py3-none-any.whl | cmp - src/catalog.rs
-```
-
-Licensed under Apache-2.0 or MIT, at your option.
+Report a security hole
+[privately, in the main repository](https://github.com/dekopon-agents/dekopon/security/advisories/new).

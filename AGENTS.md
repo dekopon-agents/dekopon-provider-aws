@@ -1,9 +1,23 @@
 # Guidance for coding agents
 
-This repository builds one Wasm component that calls AWS for a Dekopon agent. Core's [boundaries](https://github.com/dekopon-agents/dekopon/blob/main/AGENTS.md#boundaries-that-must-survive), [Rust guidelines](https://github.com/dekopon-agents/dekopon/blob/main/AGENTS.md#rust-guidelines) and [comments](https://github.com/dekopon-agents/dekopon/blob/main/AGENTS.md#comments) apply.
+[Dekopon's](https://github.com/dekopon-agents/dekopon/blob/main/AGENTS.md) boundaries, Rust guidelines and
+documentation rules apply here.
+[provider-workflows](https://github.com/dekopon-agents/provider-workflows#build-locally) builds the
+component.
 
-- The guest never holds a key, session token or signature. It names a login, a service and a region, and the broker signs the request after checking it.
-- There are no static AWS keys anywhere, tests and examples included. The broker gets a short-lived role session through web identity.
+- The plugin never holds a key, a session token or a signature. It names a login, a service and a region,
+  and the broker signs. No AWS key appears anywhere, tests and examples included.
 - Tests use made-up accounts, names and answers.
+- One field that can hold a secret rules out the whole answer. Refuse both starting a Logs Insights
+  query and fetching results because the query can unmask protected data and its ID can't tell you
+  whether it did.
 
-The shared [provider-workflows](https://github.com/dekopon-agents/provider-workflows) job is `ci / validate`. Clone it as a sibling and run its `build.sh`. No `CHANGELOG.md` change in a feature pull request: the commit has one `Changelog:` trailer for each entry a user would notice. Pull requests never push to main.
+To add a service, take its model from the botocore wheel that `tests/operations.py` pins (move the pin first
+if the service is newer). For global services, use the commercial partition's `aws-global` signing scope
+from `endpoints.json`. Update `src/services.rs` and `tests/botocore-1.45.9.json`. Read every output and
+its description before you change `tests/operations.py`. AWS can put a signed link in a field called
+`Location` and mark harmless paging tokens as sensitive. Check `src/catalog.rs` against the pinned wheel with
+
+```sh
+python3 tests/operations.py botocore-1.45.9-py3-none-any.whl | cmp - src/catalog.rs
+```
