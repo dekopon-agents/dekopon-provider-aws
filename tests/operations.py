@@ -77,10 +77,14 @@ SECRET = {
         RenderUiTemplateResponse.RenderedContent UiTemplateInfo.Url
         EnvironmentMap TrainingEnvironmentMap TransformEnvironmentMap ProcessingEnvironmentMap MonitoringEnvironmentMap
         CustomImageContainerEnvironmentVariables HyperParameterTrainingJobEnvironmentMap OptimizationJobEnvironmentVariables
-        EnvironmentParameterRanges HyperParameters TrialComponentParameters ModelCardContent
+        EnvironmentParameterRanges EnvironmentParameter.Value HyperParameters TrialComponentParameters
+        HubContentDocument ModelCardContent
         DescribeJobResponse.JobConfigDocument PipelineDefinition Parameter.Value
         NotebookInstanceLifecycleConfigContent StudioLifecycleConfigContent
         CfnStackParameter.Value ProvisioningParameter.Value GitConfig.RepositoryUrl CodeRepositoryNameOrUrl
+        LeaderboardEvaluationResult.SourceUrl LeaderboardEvaluationResult.References
+        SourceUri VertexSource.SourceUri MetadataProperties.Repository
+        RStudioServerProDomainSettings.RStudioConnectUrl RStudioServerProDomainSettings.RStudioPackageManagerUrl
         OidcConfigForResponse.AuthenticationRequestExtraParams PartnerAppArguments""",
     "secretsmanager": """SecretValueEntry.SecretString SecretValueEntry.SecretBinary
         GetSecretValueResponse.SecretString GetSecretValueResponse.SecretBinary GetRandomPasswordResponse.RandomPassword""",

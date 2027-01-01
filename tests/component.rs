@@ -619,6 +619,54 @@ fn sagemaker_tokens_templates_and_job_settings_stay_private() {
 }
 
 #[test]
+fn sagemaker_hub_and_benchmark_environments_stay_private() {
+    check_credential_refusals(&[
+        &[
+            "sagemaker",
+            "DescribeHubContent",
+            r#"{"HubName":"example","HubContentType":"Model","HubContentName":"example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "ListInferenceRecommendationsJobSteps",
+            r#"{"JobName":"example"}"#,
+        ],
+    ]);
+}
+
+#[test]
+fn sagemaker_external_links_stay_private() {
+    check_credential_refusals(&[
+        &[
+            "sagemaker",
+            "GetCandidate",
+            r#"{"LeaderboardArn":"arn:aws:sagemaker:eu-central-1:123456789012:leaderboard/example","CandidateId":"example"}"#,
+        ],
+        &["sagemaker", "DescribeAction", r#"{"ActionName":"example"}"#],
+        &[
+            "sagemaker",
+            "DescribeArtifact",
+            r#"{"ArtifactArn":"arn:aws:sagemaker:eu-central-1:123456789012:artifact/example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "DescribeContext",
+            r#"{"ContextName":"example"}"#,
+        ],
+        &["sagemaker", "DescribeTrial", r#"{"TrialName":"example"}"#],
+        &["sagemaker", "DescribeDomain", r#"{"DomainId":"d-example"}"#],
+        &["sagemaker", "ListActions", "{}"],
+        &["sagemaker", "ListArtifacts", "{}"],
+        &["sagemaker", "ListContexts", "{}"],
+        &[
+            "sagemaker",
+            "QueryLineage",
+            r#"{"StartArns":["arn:aws:sagemaker:eu-central-1:123456789012:artifact/example"],"IncludeSource":true}"#,
+        ],
+    ]);
+}
+
+#[test]
 fn cloudfront_origin_headers_stay_private() {
     check_credential_refusals(&[
         &["cloudfront", "GET", "/2020-05-31/distribution"],
