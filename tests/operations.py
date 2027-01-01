@@ -69,6 +69,19 @@ SECRET = {
     "redshift": """ClusterCredentials.DbPassword ClusterExtendedCredentials.DbPassword
         GetIdentityCenterAuthTokenResponse.Token""",
     "s3": "SessionCredentials.SecretAccessKey",
+    # Worker templates can render signed S3 links, and job definitions can embed plaintext container settings.
+    "sagemaker": """AuthorizedUrl.Url CreatePartnerAppPresignedUrlResponse.Url
+        CreatePresignedDomainUrlResponse.AuthorizedUrl CreatePresignedMlflowAppUrlResponse.AuthorizedUrl
+        CreatePresignedMlflowTrackingServerUrlResponse.AuthorizedUrl CreatePresignedNotebookInstanceUrlOutput.AuthorizedUrl
+        StartSessionResponse.TokenValue CallbackStepMetadata.CallbackToken DescribeEdgePackagingJobResponse.ModelSignature
+        RenderUiTemplateResponse.RenderedContent UiTemplateInfo.Url
+        EnvironmentMap TrainingEnvironmentMap TransformEnvironmentMap ProcessingEnvironmentMap MonitoringEnvironmentMap
+        CustomImageContainerEnvironmentVariables HyperParameterTrainingJobEnvironmentMap OptimizationJobEnvironmentVariables
+        EnvironmentParameterRanges HyperParameters TrialComponentParameters ModelCardContent
+        DescribeJobResponse.JobConfigDocument PipelineDefinition Parameter.Value
+        NotebookInstanceLifecycleConfigContent StudioLifecycleConfigContent
+        CfnStackParameter.Value ProvisioningParameter.Value GitConfig.RepositoryUrl CodeRepositoryNameOrUrl
+        OidcConfigForResponse.AuthenticationRequestExtraParams PartnerAppArguments""",
     "secretsmanager": """SecretValueEntry.SecretString SecretValueEntry.SecretBinary
         GetSecretValueResponse.SecretString GetSecretValueResponse.SecretBinary GetRandomPasswordResponse.RandomPassword""",
     "securityhub": """AwsEc2VpnConnectionOptionsTunnelOptionsDetails.PreSharedKey

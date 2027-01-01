@@ -100,6 +100,15 @@ fn component_exposes_one_command_with_examples_and_services() {
     assert!(stdout.contains("Only %20"));
     assert!(stdout.contains("jq '") && stdout.contains("member and item"));
     assert!(stdout.contains("Extra headers, XML request bodies and raw file bytes"));
+    for service in ["sagemaker", "service-quotas"] {
+        assert!(
+            stdout.lines().any(|line| {
+                let mut words = line.split_whitespace();
+                words.next() == Some("JSON") && words.any(|name| name == service)
+            }),
+            "{service}"
+        );
+    }
     let metadata: Value = serde_json::from_str(include_str!("botocore-1.45.9.json")).unwrap();
     for name in metadata.as_object().unwrap().keys() {
         assert!(
@@ -122,6 +131,21 @@ fn component_exposes_one_command_with_examples_and_services() {
 fn signing_scope_follows_the_service_address() {
     for (args, signing, region) in [
         (["cloudwatch", "ListMetrics", "{}"], "monitoring", REGION),
+        (
+            ["sagemaker", "ListMlflowTrackingServers", "{}"],
+            "sagemaker",
+            REGION,
+        ),
+        (["sagemaker", "ListDomains", "{}"], "sagemaker", REGION),
+        (
+            [
+                "service-quotas",
+                "ListServiceQuotas",
+                r#"{"ServiceCode":"bedrock"}"#,
+            ],
+            "servicequotas",
+            REGION,
+        ),
         (
             ["route53", "GET", "/2013-04-01/hostedzone"],
             "route53",
@@ -162,6 +186,49 @@ fn json_target_preserves_the_object() {
         reply(200, r#"{"Table":{"ItemCount":2}}"#),
     );
     assert_eq!(success(out), json!({"Table":{"ItemCount":2}}));
+}
+
+#[test]
+fn sagemaker_lists_tracking_server_status_and_domains() {
+    for (operation, result) in [
+        (
+            "ListMlflowTrackingServers",
+            json!({"TrackingServerSummaries":[{"TrackingServerStatus":"MaintenanceInProgress"}]}),
+        ),
+        ("ListDomains", json!({"Domains":[{"DomainId":"d-example"}]})),
+    ] {
+        let out = exchange(
+            &["sagemaker", operation, "{}"],
+            "api.sagemaker.eu-central-1.amazonaws.com",
+            target("1.1", &format!("SageMaker.{operation}"), "{}"),
+            reply(200, &result.to_string()),
+        );
+        assert_eq!(success(out), result);
+    }
+}
+
+#[test]
+fn service_quotas_keeps_the_service_and_page_token() {
+    let page = |body: &str, result: Value| {
+        let out = exchange(
+            &["service-quotas", "ListServiceQuotas", body],
+            "servicequotas.eu-central-1.amazonaws.com",
+            target("1.1", "ServiceQuotasV20190624.ListServiceQuotas", body),
+            reply(200, &result.to_string()),
+        );
+        let answer = success(out);
+        assert_eq!(answer, result);
+        answer
+    };
+    let first = page(
+        r#"{"ServiceCode":"bedrock"}"#,
+        json!({"NextToken":"page+2/="}),
+    );
+    let second = page(
+        &json!({"ServiceCode":"bedrock","NextToken":first["NextToken"]}).to_string(),
+        json!({"Quotas":[{"QuotaName":"Example requests per minute","Value":42.0}]}),
+    );
+    assert_eq!(second["Quotas"][0]["Value"], 42.0);
 }
 
 #[test]
@@ -486,6 +553,69 @@ fn check_credential_refusals(cases: &[&[&str]]) {
     }
     assert_eq!(counts, vec![0; cases.len() * 2]);
     assert_eq!(reasons, vec![CREDENTIALS; cases.len() * 2]);
+}
+
+#[test]
+fn sagemaker_presigned_urls_never_reach_http() {
+    check_credential_refusals(&[
+        &[
+            "sagemaker",
+            "CreateHubContentPresignedUrls",
+            r#"{"HubName":"example","HubContentType":"Model","HubContentName":"example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "CreatePartnerAppPresignedUrl",
+            r#"{"Arn":"arn:aws:sagemaker:eu-central-1:123456789012:partner-app/app-EXAMPLE12345"}"#,
+        ],
+        &[
+            "sagemaker",
+            "CreatePresignedDomainUrl",
+            r#"{"DomainId":"d-example","UserProfileName":"example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "CreatePresignedMlflowAppUrl",
+            r#"{"Arn":"arn:aws:sagemaker:eu-central-1:123456789012:mlflow-app/example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "CreatePresignedMlflowTrackingServerUrl",
+            r#"{"TrackingServerName":"example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "CreatePresignedNotebookInstanceUrl",
+            r#"{"NotebookInstanceName":"example"}"#,
+        ],
+    ]);
+}
+
+#[test]
+fn sagemaker_tokens_templates_and_job_settings_stay_private() {
+    check_credential_refusals(&[
+        &[
+            "sagemaker",
+            "StartSession",
+            r#"{"ResourceIdentifier":"arn:aws:sagemaker:eu-central-1:123456789012:space/d-example/example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "ListPipelineExecutionSteps",
+            r#"{"PipelineExecutionArn":"arn:aws:sagemaker:eu-central-1:123456789012:pipeline/example/execution/example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "RenderUiTemplate",
+            r#"{"UiTemplate":{"Content":"example"},"Task":{"Input":"{}"},"RoleArn":"arn:aws:iam::123456789012:role/example"}"#,
+        ],
+        &[
+            "sagemaker",
+            "DescribeTrainingJob",
+            r#"{"TrainingJobName":"example"}"#,
+        ],
+        &["sagemaker", "Search", r#"{"Resource":"TrainingJob"}"#],
+    ]);
 }
 
 #[test]
